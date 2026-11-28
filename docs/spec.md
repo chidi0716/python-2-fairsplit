@@ -128,7 +128,7 @@ flowchart LR
 | 側欄 | `text_input`、`date_input`、按鈕 | 專題名稱、起始日（預設為今天）、截止日；組員名單（新增、刪除，姓名不可空白也不可重複；刪除組員時，其負責的任務改為未指派、取消鎖定，以他為偏好負責人的任務清除偏好）；「載入 Demo 資料」按鈕（用 `data/demo/` 的專題、組員、任務覆蓋目前資料，不改 `settings`，按下後先跳確認）；「資料使用說明」按鈕 | A |
 | 分頁 1「任務」 | `text_area`、`text_input`、按鈕、`data_editor` | 專題描述；專題類型與組員程度（選填，例如「程式專題」「初學者」）；「AI 拆任務」按鈕（已有任務時先跳確認，結果取代未鎖定且未完成的任務，鎖定或已完成的任務保留，見 `merge_ai_tasks`）；任務表（名稱、工時、來源、偏好負責人；`num_rows="dynamic"` 可直接增刪列）；「拆成兩份」按鈕（4.6） | D |
 | 分頁 2「可用時間」 | 每位組員一列：`text_input`、按鈕、`number_input`、`multiselect` | 一句話描述（提示「不用寫原因」；只送 AI 解析，不存檔）；「AI 解析」按鈕；每週可用小時；不可用日期（選項為專題期間內的每一天）；可用工時；「確認」按鈕。不設原因或備註欄位 | A |
-| 分頁 3 上半「分配」 | 按鈕、`data_editor` | 「分配」按鈕（再按一次依 4.3 重分）；任務表（負責人、鎖定、狀態） | A |
+| 分頁 3 上半「分配」 | 按鈕、`data_editor` | 「分配」按鈕（再按一次依 4.3 重分）；任務表（負責人、鎖定、狀態；第二版加實際工時） | A |
 | 分頁 3 下半「公平指標」 | `bar_chart`、`metric`、`warning`、`expander` | 負載率長條圖（橫軸為組員姓名，依組員名單順序，不依負載率排序）；每位組員的負載率旁以文字顯示算式（4.4，`format_load_formula`）；最大最小比；全組完成率；超載與「未參與分配」提示；「詳細數據」收合區塊（標準差、Gini、每人可用工時、分配工時與完成率） ||| C |
 
 AI 按鈕在 `ai_enabled` 為 `false` 時停用（`disabled=True`）。
@@ -159,7 +159,7 @@ C_i = 0 的組員即使有鎖定或已完成的任務，也不計入負載率與
 C_i     = 每週可用小時 ÷ 7 × 可用天數
 ```
 
-- 起始日：MVP 用 `project.json` 的 `start`（側欄預設為今天，避免把已過去的天數算進可用工時）；第二版重排時改用「今天」。
+- 起始日：MVP 用 `project.json` 的 `start`（側欄預設為今天，避免把已過去的天數算進可用工時）；第二版重排時改用「今天」，截止日不變。
 - 不可用日期若重複或落在期間外，不扣除。
 - 顯示時四捨五入到小數 1 位，計算時保留原值。
 - 範例：`start` 2026-11-23、`deadline` 2026-12-18 共 26 天；組員每週 8 小時、1 個不可用日 → 8 ÷ 7 × 25 ≈ 28.6 小時。
@@ -205,7 +205,8 @@ C_i     = 每週可用小時 ÷ 7 × 可用天數
 
 - 工時 ≥ 1 的任務才可拆分。
 - 原任務：工時改為原工時 ÷ 2 無條件進位到 0.5 的倍數，名稱加「（1）」，保留負責人、鎖定與偏好。
-- 新任務：工時為原工時減去原任務的新工時，名稱加「（2）」，id 用 `next_task_id`，未指派、未鎖定。
+- 新任務：工時為原工時減去原任務的新工時，名稱加「（2）」，id 用 `next_task_id`，未指派、未鎖定，`status` 為 `"todo"`、`actual_hours` 為 null，其餘欄位照原任務。
+- 名稱不可超過 30 字：原名稱超過 27 字時，先取前 27 字再加「（1）」「（2）」。
 
 ---
 
@@ -324,9 +325,9 @@ FairSplit 會記錄哪些資料
 
 依優先順序：
 
-1. **落後判定與重排建議**：7 天沒更新狀態的任務標「待確認」；剩餘任務工時 ÷ 剩餘可用工時 > 1 時判定落後。系統以今天為起點重算可用工時，只重排未完成任務，並排顯示重排前後的負載率與指標。結果是建議，按「採用」才寫入。
-2. **任務依賴**：`depends_on` 與拓撲排序；偵測循環依賴並顯示是哪幾個任務。
-3. **實際工時校正**：統計每位組員「實際 ÷ 估計」平均，下次估計時提示偏差（例：「過去平均多花 30%」）。
+1. **落後判定與重排建議**：剩餘任務工時（未完成任務的 `est_hours` 總和）÷ 剩餘可用工時（全組從今天到截止日的可用工時總和）> 1 時判定落後，由 `ui/reassign` 用 `calc_capacity` 與任務工時直接計算，不另設函式。`reassign_unfinished` 以今天為起點、算到截止日重算可用工時，只重排未完成任務；畫面並排顯示重排前後的負載率與指標。結果是建議，按「採用」才寫入。
+2. **任務依賴**：`depends_on` 與拓撲排序（`topo_order`）；偵測循環依賴並指出是哪幾個任務。只做函式與測試，畫面不提供 `depends_on` 的編輯欄位。
+3. **實際工時校正**：任務完成後在分頁 3 的指派表填 `actual_hours`；統計每位組員「實際 ÷ 估計」平均（`estimate_bias`），下次估計時提示偏差（例：「過去平均多花 30%」）。
 4. **AI 解釋重排原因**。
 
 ---
@@ -562,7 +563,7 @@ FairSplit 會記錄哪些資料
 | `locked` | bool | `true` 表示手動指定、不參與自動分配 | MVP |
 | `preferred` | str 或 null | 偏好負責人的組員 `id` | MVP |
 | `status` | str | `"todo"`、`"doing"`、`"done"`；畫面顯示為「未開始／進行中／已完成」 | MVP |
-| `actual_hours` | float 或 null | 完成後回填 | 第二版 |
+| `actual_hours` | float 或 null | 完成後在分頁 3 的指派表回填 | 第二版 |
 | `depends_on` | list | 其他任務的 `id` | 第二版 |
 | `weekly_hours` | float | 0–60 | MVP |
 
@@ -651,7 +652,7 @@ python-2-fairsplit/
 |---|---|---|---|
 | `project` | dict，格式同 `project.json` | `app.py` 側欄（A）；`description`、`project_type`、`member_level` 由 `ui/tasks` 寫入（D） | A、C、D |
 | `members` | `list[dict]`，格式同 `members.json` 的 `members` | `app.py` 側欄新增刪除（A）、`ui/availability`（A） | A、C、D |
-| `tasks` | `list[dict]`，格式同 `tasks.json` 的 `tasks` | 一律透過 `update_tasks`（A）：`ui/tasks`（D）；`ui/assign` 只改 `assignee`、`locked`、`status`（A）；側欄刪除組員時以 `remove_member` 清除其指派與偏好（A） | A、C、D |
+| `tasks` | `list[dict]`，格式同 `tasks.json` 的 `tasks` | 一律透過 `update_tasks`（A）：`ui/tasks`（D）；`ui/assign` 只改 `assignee`、`locked`、`status`，第二版加 `actual_hours`（A）；側欄刪除組員時以 `remove_member` 清除其指派與偏好（A） | A、C、D |
 | `tasks_version` | int | 只由 `update_tasks` 在寫入 `tasks` 後加 1（A） | A、D（`data_editor` 的 `key` 加上此數字） |
 | `capacities` | dict：組員 id → 可用工時 | `ui/assign` 每次執行時依 `members` 與 `project` 重算（A） | C（`ui/metrics`） |
 | `settings` | dict，格式同 `settings.json` | `app.py` 告知彈窗（A） | A、D（判斷 AI 按鈕是否停用） |
@@ -736,7 +737,7 @@ B 只寫 `logic/` 函式，不直接讀寫 `st.session_state`。
 | `find_overload(rates)` | logic/fairness | 負載率 dict | 超載組員 id list | C | MVP |
 | `calc_progress(tasks)` | logic/fairness | `list[dict]` | (每人完成率 dict, 全組完成率)，依 4.5；無法計算時為 None | C | MVP |
 | `render_metrics_section()` | ui/metrics | 無 | 無（分頁 3 下半） | C | MVP |
-| `reassign_unfinished(tasks, members, today)` | logic/planner | `list[dict]`、`list[dict]`、日期 str | 新分配建議 dict | B | 第二版 |
+| `reassign_unfinished(tasks, members, today, deadline)` | logic/planner | `list[dict]`、`list[dict]`、日期 str ×2 | 新分配建議 dict（只含未完成且未鎖定的任務）；可用工時從 `today` 算到 `deadline` | B | 第二版 |
 | `estimate_bias(tasks)` | logic/fairness | 含 `actual_hours` 的 `list[dict]` | dict（組員 id → 實際 ÷ 估計 平均） | C | 第二版 |
 | `mask_names(text, names)` | ai/client | 文字 str、全部組員姓名 list | 姓名都換成「組員」的 str；姓名依長度由長到短取代，空字串略過 | D | MVP |
 | `call_ai(prompt, names)` | ai/client | 提示詞 str、全部組員姓名 list | AI 回傳的文字 str；送出前用 `mask_names` 遮蔽姓名；逾時 15 秒或任何錯誤回傳 `None`；連線設定見 5.5 | D | MVP |
@@ -747,7 +748,7 @@ B 只寫 `logic/` 函式，不直接讀寫 `st.session_state`。
 | `parse_availability_with_ai(text, names, start, deadline)` | ai/availability | 描述 str、全部組員姓名 list、日期 str ×2 | `(dict 或 None, list[str])`：(`{"weekly_hours": float 或 None, "unavailable_dates": list}`, 提示訊息)；AI 回應無法使用（非 JSON、連線失敗等）時 dict 為 `None`；能解析但每週小時無法判斷時，回傳 `weekly_hours` 為 `None` 的 dict 並保留合法日期；這兩種情況的訊息都含「請手動填寫每週可用小時」 | D | MVP |
 | `render_tasks_tab()` | ui/tasks | 無 | 無（分頁 1） | D | MVP |
 | `explain_reassign_with_ai(before, after, metrics)` | ai/tasks | 重排前後 dict、指標 dict | 白話說明 str | D | 第二版 |
-| `render_reassign_section()` | ui/reassign | 無 | 無（分頁 3 的重排建議區塊：建議重排、前後指標並排、採用） | A | 第二版 |
+| `render_reassign_section()` | ui/reassign | 無 | 無（分頁 3 的重排建議區塊：落後判定、建議重排、前後指標並排、採用） | A | 第二版 |
 
 `parse_availability_with_ai` 回傳前呼叫 `validate_availability`。
 
