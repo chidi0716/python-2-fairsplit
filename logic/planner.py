@@ -1,4 +1,3 @@
-from datetime import date, timedelta
 from heapq import heappop, heappush
 
 from logic.capacity import calc_capacity
@@ -198,13 +197,11 @@ def topo_order(tasks):
     return [], "偵測到循環依賴"
 
 
-def reassign_unfinished(tasks, members, today):
-    """以今天起算未來 7 天的可用工時，重排未完成且未鎖定任務。
-    輸入：tasks 任務 list[dict]；members 組員 list[dict]；today 日期 str
+def reassign_unfinished(tasks, members, today, deadline):
+    """以 today 至 deadline（含兩端）的可用工時，重排未完成且未鎖定任務。
+    輸入：tasks 任務 list[dict]；members 組員 list[dict]；today、deadline 日期 str
     輸出：新分配建議 dict（任務 id → 組員 id）
     """
-    start_date = date.fromisoformat(today)
-    deadline = (start_date + timedelta(days=6)).isoformat()
     capacities = {
         member["id"]: calc_capacity(member, today, deadline)
         for member in members
