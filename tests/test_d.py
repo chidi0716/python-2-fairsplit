@@ -57,9 +57,14 @@ def case_5():
     with patch.dict(os.environ, environment, clear=True):
         with patch("ai.client.load_dotenv"):
             with patch("ai.client.OpenAI", side_effect=OSError("test connection failure")):
-                with patch("ai.client.logger.exception") as log_exception:
+                with patch("ai.client.logger.warning") as log_warning:
                     result = call_ai("請回傳 JSON", [])
-    check("案例 5 連線錯誤退回手動操作", result is None and log_exception.called)
+    check(
+        "案例 5 連線錯誤只記錄錯誤類型並退回手動操作",
+        result is None
+        and log_warning.call_args.args
+        == ("AI 呼叫失敗：%s", "OSError"),
+    )
 
 
 def case_8():
@@ -264,6 +269,75 @@ def case_15_5_task_inputs_and_preferred():
     check(
         "任務表沒有偏好負責人時顯示空白",
         displayed_rows.loc[0, "preferred"] == "",
+    )
+
+
+def case_task_entry_guidance():
+    """確認空任務提示只在沒有任務時顯示，且任務表下方說明可見。
+    輸入：空任務與非空任務狀態
+    輸出：正確的提示條件與表格操作說明
+    """
+    task = {
+        "id": "T1",
+        "title": "整理需求",
+        "est_hours": 2.0,
+        "est_source": "manual",
+        "preferred": None,
+        "assignee": None,
+        "locked": False,
+        "status": "todo",
+        "actual_hours": None,
+        "depends_on": [],
+    }
+
+    def render_with_tasks(tasks):
+        session_state = {
+            "project": {"description": ""},
+            "members": [],
+            "tasks": tasks,
+            "settings": {"ai_enabled": False},
+            "tasks_version": 0,
+        }
+        streamlit_mock = MagicMock()
+        streamlit_mock.session_state = session_state
+        streamlit_mock.text_area.return_value = ""
+        streamlit_mock.text_input.return_value = ""
+        streamlit_mock.button.return_value = False
+        streamlit_mock.data_editor.return_value = pd.DataFrame(
+            [
+                {
+                    "id": current_task["id"],
+                    "title": current_task["title"],
+                    "est_hours": current_task["est_hours"],
+                    "est_source": "手動",
+                    "preferred": "",
+                    "assignee": current_task["assignee"],
+                    "locked": current_task["locked"],
+                    "status": current_task["status"],
+                    "actual_hours": current_task["actual_hours"],
+                    "depends_on": current_task["depends_on"],
+                }
+                for current_task in tasks
+            ]
+        )
+        with patch("ui.tasks.st", streamlit_mock):
+            render_tasks_tab()
+        return streamlit_mock
+
+    empty_mock = render_with_tasks([])
+    populated_mock = render_with_tasks([task])
+    empty_message = " ".join(
+        str(call.args[0]) for call in empty_mock.info.call_args_list
+    )
+    caption = empty_mock.caption.call_args.args[0]
+    streamlit_call_names = [call[0] for call in empty_mock.method_calls]
+    check(
+        "空任務時顯示提示，有任務時不顯示且表格下方有操作說明",
+        "還沒有任務" in empty_message
+        and not populated_mock.info.called
+        and "最下面的空白列" in caption
+        and streamlit_call_names.index("data_editor")
+        < streamlit_call_names.index("caption"),
     )
 
 
@@ -679,6 +753,7 @@ def main():
     case_8()
     case_8_task_editor()
     case_15_5_task_inputs_and_preferred()
+    case_task_entry_guidance()
     case_8_ai_warning()
     case_8_confirmation_warning()
     case_10()

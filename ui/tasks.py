@@ -156,6 +156,8 @@ def render_tasks_tab():
         "actual_hours",
         "depends_on",
     ]
+    if not tasks:
+        st.info("還沒有任務：按「AI 拆任務」自動產生，或直接在下方表格輸入。")
     task_editor = st.data_editor(
         pd.DataFrame(rows, columns=columns),
         column_order=["title", "est_hours", "est_source", "preferred"],
@@ -191,6 +193,10 @@ def render_tasks_tab():
         num_rows="dynamic",
         hide_index=True,
         key="tasks_editor_" + str(st.session_state.get("tasks_version", 0)),
+    )
+    st.caption(
+        "在表格最下面的空白列輸入任務名稱與工時即可新增；"
+        "勾選列最左側的方格後，按鍵盤 Delete 或表格右上角的垃圾桶圖示即可刪除。"
     )
 
     edited_rows = task_editor.to_dict("records")

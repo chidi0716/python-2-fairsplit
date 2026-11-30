@@ -72,6 +72,6 @@ def call_ai(prompt, names):
             logger.warning("AI 回應沒有文字內容")
             return None
         return content
-    except Exception:
-        logger.exception("AI 呼叫失敗")
+    except Exception as error:
+        logger.warning("AI 呼叫失敗：%s", type(error).__name__)
         return None
