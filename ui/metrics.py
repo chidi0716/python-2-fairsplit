@@ -13,6 +13,7 @@ from logic.fairness import (
     gini,
     max_min_ratio,
     std_dev,
+    estimate_bias,
 )
 
 
@@ -57,8 +58,8 @@ def render_metrics_section():
         chart = alt.Chart(chart_data).mark_bar().encode(
             x=alt.X("組員", sort=None, axis=alt.Axis(labelAngle=0)),
             y="負載率",
-        )
-        st.altair_chart(chart, use_container_width=True)
+        ).properties(width="container")
+        st.altair_chart(chart)
     else:
         st.info("目前沒有組員可顯示負載率。")
 
@@ -98,6 +99,7 @@ def render_metrics_section():
         member_name = name_by_id.get(member_id, member_id)
         st.warning(f"{member_name}：超過可用時間")
 
+    member_biases = estimate_bias(tasks)
     with st.expander("詳細數據"):
         detail_column_1, detail_column_2 = st.columns(2)
         detail_column_1.metric("標準差", f"{std_dev(rates):.2f}")
@@ -113,7 +115,19 @@ def render_metrics_section():
 
             progress = member_progress.get(member_id)
             progress_text = "—" if progress is None else f"{progress:.1%}"
+            bias = member_biases.get(member_id)
+            if bias is None:
+                bias_text = "實際工時：尚無紀錄"
+            else:
+                percent = (bias - 1) * 100
+                rounded_percent = f"{abs(percent):.0f}"
+                if rounded_percent == "0":
+                    bias_text = "實際工時：與估計相近"
+                elif bias > 1:
+                    bias_text = f"實際工時：過去平均多花 {rounded_percent}%"
+                else:
+                    bias_text = f"實際工時：過去平均少花 {rounded_percent}%"
             st.write(
                 f"**{member['name']}**：可用工時 {capacity:.1f} 小時；"
-                f"分配工時 {assigned_hours:.1f} 小時；完成率 {progress_text}"
+                f"分配工時 {assigned_hours:.1f} 小時；完成率 {progress_text}；{bias_text}"
             )
