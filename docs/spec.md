@@ -129,7 +129,7 @@ flowchart LR
 | 分頁 1「任務」 | `text_area`、`text_input`、按鈕、`data_editor` | 專題描述；專題類型與組員程度（選填，例如「程式專題」「初學者」）；「AI 拆任務」按鈕（已有任務時先跳確認，結果取代未鎖定且未完成的任務，鎖定或已完成的任務保留，見 `merge_ai_tasks`）；任務表（名稱、工時、來源、偏好負責人；`num_rows="dynamic"` 可直接增刪列）；「拆成兩份」按鈕（4.6） | D |
 | 分頁 2「可用時間」 | 每位組員一列：`text_input`、按鈕、`number_input`、`multiselect` | 一句話描述（提示「不用寫原因」；只送 AI 解析，不存檔）；「AI 解析」按鈕；每週可用小時；不可用日期（選項為專題期間內的每一天）；可用工時；「確認」按鈕。不設原因或備註欄位 | A |
 | 分頁 3 上半「分配」 | 按鈕、`data_editor` | 「分配」按鈕（再按一次依 4.3 重分）；任務表（負責人、鎖定、狀態；第二版加實際工時） | A |
-| 分頁 3 下半「公平指標」 | `bar_chart`、`metric`、`warning`、`expander` | 負載率長條圖（橫軸為組員姓名，依組員名單順序，不依負載率排序）；每位組員的負載率旁以文字顯示算式（4.4，`format_load_formula`）；最大最小比；全組完成率；超載與「未參與分配」提示；「詳細數據」收合區塊（標準差、Gini、每人可用工時、分配工時與完成率） ||| C |
+| 分頁 3 下半「公平指標」 | `bar_chart`、`metric`、`warning`、`expander` | 負載率長條圖（橫軸為組員姓名，依組員名單順序，不依負載率排序）；每位組員的負載率旁以文字顯示算式（4.4，`format_load_formula`）；最大最小比；全組完成率；超載與「未參與分配」提示；「詳細數據」收合區塊（標準差、Gini、每人可用工時、分配工時與完成率；第二版加上每人的實際工時偏差，見第 6 節第 3 項） ||| C |
 
 AI 按鈕在 `ai_enabled` 為 `false` 時停用（`disabled=True`）。
 
@@ -291,7 +291,7 @@ C_i     = 每週可用小時 ÷ 7 × 可用天數
 
 | 服務 | `AI_BASE_URL` | `AI_MODEL` | `AI_API_KEY` | 注意 |
 |---|---|---|---|---|
-| Google AI Studio（Gemini API 免費額度） | `https://generativelanguage.googleapis.com/v1beta/openai/` | D 實測時使用的 Flash 系列模型 | AI Studio 產生的 API 金鑰 | 條款要求使用者年滿 18 歲；免費額度送出的內容，Google 會用於改進其產品 |
+| Google AI Studio（Gemini API 免費額度） | `https://generativelanguage.googleapis.com/v1beta/openai/` | `gemini-3.1-flash-lite` | AI Studio 產生的 API 金鑰 | 條款要求使用者年滿 18 歲；免費額度送出的內容，Google 會用於改進其產品 |
 
 - **選定方式**：原本的另一個候選 GitHub Models 已於 2026/7/30 停止服務，因此直接選定 Gemini。D 於 11/27 實測：準備 3 段專題描述與 5 句可用時間描述，先由組員寫出正確答案，再檢查：
   1. 回傳的 JSON 能通過 5.4 驗證的比例；
@@ -327,7 +327,9 @@ FairSplit 會記錄哪些資料
 
 1. **落後判定與重排建議**：剩餘任務工時（未完成任務的 `est_hours` 總和）÷ 剩餘可用工時（全組從今天到截止日的可用工時總和）> 1 時判定落後，由 `ui/reassign` 用 `calc_capacity` 與任務工時直接計算，不另設函式。`reassign_unfinished` 以今天為起點、算到截止日重算可用工時，只重排未完成任務；畫面並排顯示重排前後的負載率與指標。結果是建議，按「採用」才寫入。
 2. **任務依賴**：`depends_on` 與拓撲排序（`topo_order`）；偵測循環依賴並指出是哪幾個任務。只做函式與測試，畫面不提供 `depends_on` 的編輯欄位。
-3. **實際工時校正**：任務完成後在分頁 3 的指派表填 `actual_hours`；統計每位組員「實際 ÷ 估計」平均（`estimate_bias`），下次估計時提示偏差（例：「過去平均多花 30%」）。
+3. **實際工時校正**：任務完成後在分頁 3 的指派表填 `actual_hours`；統計每位組員「實際 ÷ 估計」平均（`estimate_bias`），在分頁 3「詳細數據」提示偏差，供下次估計參考。
+   - 只統計狀態為已完成、有負責人、`actual_hours` 不是 null、`est_hours` > 0 的任務；先算每個任務的「實際 ÷ 估計」，再對同一位組員取平均（比值的平均，不是總實際 ÷ 總估計）。沒有這類任務的組員不列入結果。
+   - 顯示：偏差 =（平均比值 − 1）× 100，取整數。大於 0 顯示「過去平均多花 30%」，小於 0 顯示「過去平均少花 20%」，取整後為 0 顯示「與估計相近」，沒有資料顯示「尚無紀錄」。驗收案例 23。
 4. **AI 解釋重排原因**。
 
 ---
@@ -739,7 +741,7 @@ B 只寫 `logic/` 函式，不直接讀寫 `st.session_state`。
 | `calc_progress(tasks)` | logic/fairness | `list[dict]` | (每人完成率 dict, 全組完成率)，依 4.5；無法計算時為 None | C | MVP |
 | `render_metrics_section()` | ui/metrics | 無 | 無（分頁 3 下半） | C | MVP |
 | `reassign_unfinished(tasks, members, today, deadline)` | logic/planner | `list[dict]`、`list[dict]`、日期 str ×2 | 新分配建議 dict（只含未完成且未鎖定的任務）；可用工時從 `today` 算到 `deadline` | B | 第二版 |
-| `estimate_bias(tasks)` | logic/fairness | 含 `actual_hours` 的 `list[dict]` | dict（組員 id → 實際 ÷ 估計 平均） | C | 第二版 |
+| `estimate_bias(tasks)` | logic/fairness | 含 `actual_hours` 的 `list[dict]` | dict（組員 id → 各任務「實際 ÷ 估計」的平均；只計第 6 節第 3 項的任務，沒有資料的組員不列入） | C | 第二版 |
 | `mask_names(text, names)` | ai/client | 文字 str、全部組員姓名 list | 姓名都換成「組員」的 str；姓名依長度由長到短取代，空字串略過 | D | MVP |
 | `call_ai(prompt, names)` | ai/client | 提示詞 str、全部組員姓名 list | AI 回傳的文字 str；送出前用 `mask_names` 遮蔽姓名；逾時 15 秒或任何錯誤回傳 `None`；連線設定見 5.5 | D | MVP |
 | `build_task_prompt(description, deadline, member_count, weeks, project_type, member_level)` | ai/tasks | str、日期 str、int、int、str、str | 提示詞 str | D | MVP |
@@ -761,7 +763,7 @@ B 只寫 `logic/` 函式，不直接讀寫 `st.session_state`。
 |---|---|---|---|---|
 | A 林其棣 | 主程式與側欄、資料讀寫、組員新增與刪除函式、共用狀態寫入（`update_tasks`）、告知彈窗、自動存檔、分頁 2、分頁 3 上半 | 6、12、13、14 | 整合：空殼合併後確認 `streamlit run app.py` 能開；每週合併後跑 `python run_tests.py` 與 `streamlit run app.py`，失敗時通知負責人修正；全部函式空殼（15.4）、README、Demo 影片錄製、訪談 2 位 | 封面、問題與需求、解決方案（畫面） |
 | B 董謙耀 | 可用工時、排序與分配（含偏好規則）、任務 id 與拆分、合併 AI 任務 | 1–4（分配部分）、7、9、15、18、19、20、21 | `run_tests.py`、`data/demo/` 範例資料、訪談 2 位 | 解決方案（流程、貪心法） |
-| C 鄭勤翰 | 公平指標、負載率算式與完成率、分頁 3 下半 | 1–4（指標部分）、17、22 | 訪談彙整（寫入 `docs/interviews.md`）、試用與 7.2 判準紀錄（寫入 `docs/trials.md`）、訪談 2 位 | 與現有做法比較、影響力 |
+| C 鄭勤翰 | 公平指標、負載率算式與完成率、分頁 3 下半 | 1–4（指標部分）、17、22、23 | 訪談彙整（寫入 `docs/interviews.md`）、試用與 7.2 判準紀錄（寫入 `docs/trials.md`）、訪談 2 位 | 與現有做法比較、影響力 |
 | D 黃政捷 | AI 呼叫、AI 拆任務、AI 解析與驗證可用時間、分頁 1 | 5、8、10、11、16 | AI 供應商實測（11/27 完成，結果寫入 `docs/ai-log/D.md`）；A 的備援：A 兩天內未回應時，代行整合與介面判斷，事後告知 A；訪談 2 位 | AI 應用與人機協作 |
 
 ---
@@ -794,3 +796,4 @@ B 只寫 `logic/` 函式，不直接讀寫 `st.session_state`。
 | 20 偏好採用 | m1、m2 可用工時皆 10；T1（4h）偏好 m2；T2（3h）無偏好 | T1：最低為 m1（0.4，並列依 id），m2 為 0.4 ≤ 0.5，分給 m2；T2 → m1（0.3 < 0.7）。m1 3h、m2 4h |
 | 21 偏好不採用 | m1 可用 10、m2 可用 5；T1（8h）偏好 m2 | m1 為 0.8、m2 為 1.6；1.6 > 0.9，分給 m1 |
 | 22 負載率算式 | `format_load_formula(12, 15)`；`format_load_formula(0, 0)` | 前者回傳「負載率 = 已分配工時 ÷ 可用工時 = 12 ÷ 15 = 0.80」；後者回傳「無可用工時」，不顯示算式 |
+| 23 實際工時偏差（第二版） | T1：m1、估 4、實際 5、已完成；T2：m1、估 2、實際 3、已完成；T3：m2、估 3、實際 3、已完成；T4：m2、估 2、實際 null、已完成；T5：m1、估 2、實際 4、進行中；T6：未指派、估 1、實際 2、已完成 | m1 =（1.25 + 1.5）÷ 2 = 1.375；m2 = 1.0；T4、T5、T6 不計；結果只有 m1、m2；`estimate_bias([])` 回傳 {} |
