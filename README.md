@@ -9,8 +9,9 @@
 1. **任務拆解與編輯**：AI 把專題描述拆成任務並估工時，組員可逐項修改、新增、刪除與拆分。
 2. **可用時間與自動分配**：每人填每週可用小時與不可用日期（也可用一句話描述，由 AI 解析），程式依負載率用貪心法分配任務，可手動改指派並鎖定。
 3. **公平指標與進度**：顯示每人的負載率（附算式）、最大最小比、超載提示與完成率，不做排名。
+4. **進度重排（第二版）**：判斷進度是否落後，依剩餘可用工時建議重排未完成任務，並排顯示前後指標，按「採用」才寫入；可請 AI 用白話說明重排原因。任務完成後填實際工時，可看到每人「過去平均多花／少花幾 %」。
 
-AI 只負責拆任務與解析可用時間；分配與所有指標都由 Python 計算，可以手算驗證。
+AI 只負責拆任務、解析可用時間與說明重排原因；分配與所有指標都由 Python 計算，可以手算驗證。
 
 ## 環境需求
 
@@ -45,7 +46,7 @@ pip install -r requirements.txt
 
 | 服務 | `AI_BASE_URL` | `AI_MODEL` | `AI_API_KEY` 取得方式 |
 |---|---|---|---|
-| Google AI Studio | `https://generativelanguage.googleapis.com/v1beta/openai/` | 待補（D 實測時使用的模型名稱） | 在 Google AI Studio 建立 API 金鑰 |
+| Google AI Studio | `https://generativelanguage.googleapis.com/v1beta/openai/` | `gemini-3.1-flash-lite` | 在 Google AI Studio 建立 API 金鑰 |
 
 Gemini API 的條款要求使用者年滿 18 歲；免費額度送出的內容，Google 可能用於改進其產品，請勿輸入個人資料。
 
@@ -120,6 +121,18 @@ python -m tests.test_a
 
 ## AI 協助標示
 
-> 程式完成後依實際情況補上哪些部分有 AI 協助。
+本專題有兩種 AI，用途不同：
 
-每次使用 AI 的紀錄見 [`docs/ai-log.md`](docs/ai-log.md)，每人一個檔案，放在 `docs/ai-log/`。
+- **作品內的 AI**：執行時呼叫 Google Gemini API，負責拆任務、解析可用時間與說明重排原因（見「AI 設定」）。分配與所有指標都由 Python 計算，不經過 AI。
+- **開發用的 AI 程式助手**：組員寫程式與文件時使用。下表列出每人使用的工具與協助範圍。
+
+| 組員 | 負責的檔案 | 使用的工具 | AI 協助的部分 | 組員自己做的部分 |
+|---|---|---|---|---|
+| A 林其棣 | `app.py`、`logic/storage.py`、`logic/members.py`、`ui/state.py`、`ui/availability.py`、`ui/assign.py`、`ui/reassign.py`、`tests/test_a.py`、`docs/spec.md`、`README.md` | Claude、Claude Code | 規格書撰寫與修訂、上述程式與測試的初稿、審查組員分支、畫面自動測試 | 需求與設計決定（例如刪除組員後的處理、第二版的規則）、審查與合併所有 PR、決定規格變更 |
+| B 董謙耀 | `logic/capacity.py`、`logic/planner.py`、`logic/task_ops.py`、`run_tests.py`、`data/demo/`、`tests/test_b.py` | GitHub Copilot | 上述程式、測試與範例資料的初稿 | 對照規格與驗收案例檢查結果、依審查意見修正 |
+| C 鄭勤翰 | `logic/fairness.py`、`ui/metrics.py`、`tests/test_c.py`、`docs/interviews.md`、`docs/trials.md` | GitHub Copilot | 上述程式與測試的初稿、試用紀錄表格 | 訪談彙整、試用與判準結果記錄、檢查畫面與規格是否一致 |
+| D 黃政捷 | `ai/`、`logic/validators.py`、`ui/tasks.py`、`tests/test_d.py` | GitHub Copilot | 上述程式與測試的初稿 | AI 供應商實測（準備正確答案、評分與計時）、訪談紀錄整理 |
+
+- 所有程式都經過負責人檢查，並以 `python run_tests.py` 執行 spec 第 17 節的驗收案例；案例的預期結果都已手算，寫在規格書裡，不是看程式跑出什麼就填什麼。
+- 訪談內容、試用結果與 AI 實測的數字都由組員實際取得，不讓 AI 編寫（spec 第 10 節）。
+- 每次使用 AI 的提問、AI 的產出與組員的判斷見 [`docs/ai-log.md`](docs/ai-log.md)，每人一個檔案，放在 `docs/ai-log/`。
