@@ -10,6 +10,7 @@ from logic.storage import load_json, save_json
 from ui.assign import render_assign_section
 from ui.availability import render_availability_tab
 from ui.metrics import render_metrics_section
+from ui.reassign import render_reassign_section
 from ui.state import update_tasks
 from ui.tasks import render_tasks_tab
 
@@ -321,6 +322,9 @@ with tab_assign:
     render_assign_section()
     st.divider()
     render_metrics_section()
+    st.divider()
+    # 第二版：重排建議放在指標下面
+    render_reassign_section()
 
 # 每次執行的最後自動存檔（spec 15.2）
 save_all()

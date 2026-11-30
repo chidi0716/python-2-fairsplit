@@ -642,7 +642,7 @@ python-2-fairsplit/
 - 匯入寫法統一為 `from logic.planner import assign_tasks`；每個資料夾放一個空的 `__init__.py`。
 - 測試從專案根目錄以 `python -m tests.test_b` 執行（才找得到 `logic`、`ai`），`run_tests.py` 用 `subprocess` 依序執行四個測試檔，任一個失敗就回傳非 0。
 - `ui/` 的檔案只負責畫面與 `session_state` 的寫入（寫入 `tasks` 一律透過 `ui/state.py` 的 `update_tasks`）：從 `st.session_state` 讀資料、呼叫邏輯函式、把結果寫回 `st.session_state`。
-- `app.py` 只負責初始化與排版，呼叫各 `render_` 函式，不寫計算邏輯；先呼叫 `render_assign_section` 再呼叫 `render_metrics_section`（後者讀取前者算好的 `capacities`）。
+- `app.py` 只負責初始化與排版，呼叫各 `render_` 函式，不寫計算邏輯；先呼叫 `render_assign_section` 再呼叫 `render_metrics_section`（後者讀取前者算好的 `capacities`），第二版的 `render_reassign_section` 放在最後。
 
 ### 15.2 共用資料（`st.session_state`）
 
@@ -688,6 +688,7 @@ B 只寫 `logic/` 函式，不直接讀寫 `st.session_state`。
 | `ui/tasks`、`ai/tasks`（D） | `next_task_id`、`split_task`、`merge_ai_tasks` | B |
 | `ui/tasks`（D） | `update_tasks` | A |
 | `ui/metrics`（C） | `capacities`（由 `ui/assign` 算好） | A |
+| `ui/reassign`（A，第二版） | `calc_capacity`、`reassign_unfinished`；`calc_load_rates`、`max_min_ratio`、`std_dev`、`gini`、`find_overload`；`explain_reassign_with_ai` | B、C、D |
 
 ### 15.5 Streamlit 實作注意事項
 
