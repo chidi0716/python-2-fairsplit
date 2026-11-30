@@ -1,0 +1,4 @@
+# Streamlit 設定（負責：A）
+# 不傳送匿名使用統計給 Streamlit 公司，與告知彈窗「資料不會上傳」一致（spec 5.6）
+[browser]
+gatherUsageStats = false

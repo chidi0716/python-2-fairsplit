@@ -81,6 +81,7 @@ python -m tests.test_a
 | 路徑 | 內容 | 負責 |
 |---|---|---|
 | `app.py` | 主程式：初始化、側欄、分頁、告知彈窗、自動存檔 | A |
+| `.streamlit/config.toml` | 關閉 Streamlit 的匿名使用統計 | A |
 | `logic/storage.py` | 讀寫 JSON | A |
 | `logic/members.py` | 組員 id 與刪除組員 | A |
 | `logic/capacity.py` | 可用天數與可用工時 | B |

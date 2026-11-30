@@ -312,6 +312,8 @@ init_state()
 show_notice()
 render_sidebar()
 
+# 第一次使用的人照這個順序操作（spec 3.1）
+st.markdown("**使用順序**：① 任務：列出要做的事 → ② 可用時間：每人填每週有空幾小時 → ③ 分配與指標：按「分配」看每人的負載")
 tab_tasks, tab_availability, tab_assign = st.tabs(["任務", "可用時間", "分配與指標"])
 with tab_tasks:
     render_tasks_tab()

@@ -67,6 +67,7 @@ def _render_member_row(member, project, period_dates, ai_enabled):
     dates_key = "availability_dates_" + member_id
     text_key = "availability_text_" + member_id
     messages_key = "availability_messages_" + member_id
+    filled_key = "availability_filled_" + member_id
 
     # 輸入元件第一次出現時才從 members 帶入初值（spec 15.5）
     if hours_key not in st.session_state:
@@ -92,9 +93,11 @@ def _render_member_row(member, project, period_dates, ai_enabled):
         on_click=_parse_with_ai,
         args=(member_id, project),
     )
-    # AI 解析的提示訊息，顯示一次後就清掉
+    # AI 解析的提示訊息，顯示一次後就清掉：問題用黃色，成功填入用藍色
     for message in st.session_state.pop(messages_key, []):
         st.warning(message)
+    if st.session_state.pop(filled_key, False):
+        st.info("AI 已填入下方欄位，請檢查後按「確認」。")
 
     hours_column, dates_column = st.columns([1, 3])
     hours = hours_column.number_input(
@@ -146,7 +149,7 @@ def _parse_with_ai(member_id, project):
         if result["weekly_hours"] is not None:
             st.session_state["availability_hours_" + member_id] = float(result["weekly_hours"])
         st.session_state["availability_dates_" + member_id] = list(result["unavailable_dates"])
-        messages = messages + ["AI 已填入下方欄位，請檢查後按「確認」。"]
+        st.session_state["availability_filled_" + member_id] = True
     st.session_state[messages_key] = messages
 
 
