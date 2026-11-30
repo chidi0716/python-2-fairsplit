@@ -7,6 +7,7 @@ from logic.fairness import (
     calc_progress,
     find_overload,
     format_load_formula,
+    estimate_bias,
     gini,
     max_min_ratio,
     std_dev,
@@ -97,6 +98,25 @@ def case_22():
     check("案例 22 零可用工時不顯示算式", format_load_formula(0, 0) == "無可用工時")
 
 
+def case_23():
+    # 做什麼：驗證完成任務的實際與估計工時偏差平均；輸入：案例 23 任務；輸出：無。
+    tasks = [
+        {"id": "T1", "assignee": "m1", "est_hours": 4, "actual_hours": 5, "status": "done"},
+        {"id": "T2", "assignee": "m1", "est_hours": 2, "actual_hours": 3, "status": "done"},
+        {"id": "T3", "assignee": "m2", "est_hours": 3, "actual_hours": 3, "status": "done"},
+        {"id": "T4", "assignee": "m2", "est_hours": 2, "actual_hours": None, "status": "done"},
+        {"id": "T5", "assignee": "m1", "est_hours": 2, "actual_hours": 4, "status": "doing"},
+        {"id": "T6", "assignee": None, "est_hours": 1, "actual_hours": 2, "status": "done"},
+    ]
+    original_tasks = [dict(task) for task in tasks]
+    bias = estimate_bias(tasks)
+    check("案例 23 m1 平均比值為 1.375", close_to(bias.get("m1"), 1.375))
+    check("案例 23 m2 平均比值為 1.0", close_to(bias.get("m2"), 1.0))
+    check("案例 23 結果只有 m1、m2", set(bias) == {"m1", "m2"})
+    check("案例 23 空任務回傳空 dict", estimate_bias([]) == {})
+    check("案例 23 不修改原任務", tasks == original_tasks)
+
+
 def main():
     # 做什麼：執行 C 負責的驗收案例；輸入：無；輸出：失敗時以非 0 結束。
     print("== C 的驗收案例 ==")
@@ -106,6 +126,7 @@ def main():
     case_4()
     case_17()
     case_22()
+    case_23()
     if not all(results):
         sys.exit(1)
 

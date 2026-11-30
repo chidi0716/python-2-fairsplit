@@ -1,8 +1,5 @@
 # 負載率與公平指標（負責：C）
 # 規格：docs/spec.md 第 16 節，函式名稱、參數與回傳型別須完全一致。
-# 目前是空殼：第二版 estimate_bias 尚未實作。
-
-
 def calc_load_rates(tasks, capacities):
     # 做什麼：計算有可用工時組員的負載率；輸入：任務 list 與可用工時 dict；輸出：組員 id 對負載率 dict。
     rates = {}
@@ -126,4 +123,25 @@ def estimate_bias(tasks):
     輸入：含 actual_hours 的任務 list[dict]
     輸出：dict（組員 id → 平均比值）
     """
-    return {}
+    member_ratios = {}
+
+    for task in tasks:
+        estimated_hours = task.get("est_hours")
+        if (
+            task.get("status") != "done"
+            or task.get("assignee") is None
+            or task.get("actual_hours") is None
+            or estimated_hours is None
+            or estimated_hours <= 0
+        ):
+            continue
+
+        member_id = task["assignee"]
+        ratio = task["actual_hours"] / estimated_hours
+        member_ratios.setdefault(member_id, []).append(ratio)
+
+    average_ratios = {}
+    for member_id, ratios in member_ratios.items():
+        average_ratios[member_id] = sum(ratios) / len(ratios)
+
+    return average_ratios
