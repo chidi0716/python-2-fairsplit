@@ -283,7 +283,7 @@ def case_19_split_task():
             "locked": True,
             "preferred": "m1",
             "status": "doing",
-            "actual_hours": None,
+            "actual_hours": 1.5,
             "depends_on": [],
         },
         {
@@ -317,7 +317,9 @@ def case_19_split_task():
         and second_task["title"] == "寫報告（2）"
         and second_task["est_hours"] == 2.5
         and second_task["assignee"] is None
-        and second_task["locked"] is False,
+        and second_task["locked"] is False
+        and second_task["status"] == "todo"
+        and second_task["actual_hours"] is None,
     )
     check("拆分不修改傳入的任務", tasks[0]["title"] == "寫報告" and tasks[0]["est_hours"] == 5)
 
@@ -340,6 +342,16 @@ def case_19_split_task():
         "拆分工時無法整除時向上進位到 0.5 小時",
         rounding_result[0]["est_hours"] == 2
         and rounding_result[1]["est_hours"] == 1.5,
+    )
+
+    long_title_result = split_task(
+        [{"id": "T1", "title": "甲" * 29, "est_hours": 2}],
+        "T1",
+    )
+    check(
+        "29 字名稱拆分後兩個名稱都不超過 30 字",
+        len(long_title_result[0]["title"]) <= 30
+        and len(long_title_result[1]["title"]) <= 30,
     )
 
 
@@ -405,20 +417,21 @@ def case_reassign_unfinished():
     ]
     check(
         "重排建議以鎖定任務計入負載，排除已完成與鎖定任務",
-        reassign_unfinished(tasks, members, "2026-11-23")
+        reassign_unfinished(tasks, members, "2026-11-23", "2026-12-18")
         == {"T1": "m1", "T2": "m2"},
     )
 
     unavailable_changes_capacity = [
-        {"id": "m1", "weekly_hours": 7, "unavailable_dates": ["2026-11-25"]},
+        {"id": "m1", "weekly_hours": 7, "unavailable_dates": ["2026-12-10"]},
         {"id": "m2", "weekly_hours": 7, "unavailable_dates": []},
     ]
     check(
-        "重排容量依今天起算未來 7 天的不可用日期調整",
+        "重排容量依 today 至 deadline 的不可用日期調整",
         reassign_unfinished(
             [{"id": "T1", "est_hours": 1, "status": "todo"}],
             unavailable_changes_capacity,
             "2026-11-23",
+            "2026-12-18",
         ) == {"T1": "m2"},
     )
 
@@ -428,6 +441,7 @@ def case_reassign_unfinished():
             [{"id": "T1", "est_hours": 1, "status": "todo"}],
             [{"id": "m1", "weekly_hours": 0, "unavailable_dates": []}],
             "2026-11-23",
+            "2026-12-18",
         ) == {},
     )
 

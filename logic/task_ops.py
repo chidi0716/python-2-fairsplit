@@ -1,7 +1,7 @@
-import math
-
 # 任務 id、拆分與合併 AI 任務（負責：B）
 # 規格：docs/spec.md 第 16 節，函式名稱、參數與回傳型別須完全一致。
+
+import math
 
 
 def next_task_id(tasks):
@@ -38,19 +38,24 @@ def split_task(tasks, task_id):
     original_hours = task_to_split["est_hours"]
     half_hours = original_hours / 2
     first_task_hours = math.ceil(half_hours / 0.5) * 0.5
+    title = task_to_split["title"]
+    if len(title) > 27:
+        title = title[:27]
 
     for task in new_tasks:
         if task["id"] == task_id:
-            task["title"] = task_to_split["title"] + "（1）"
+            task["title"] = title + "（1）"
             task["est_hours"] = first_task_hours
             break
 
     second_task = dict(task_to_split)
     second_task["id"] = next_task_id(tasks)
-    second_task["title"] = task_to_split["title"] + "（2）"
+    second_task["title"] = title + "（2）"
     second_task["est_hours"] = original_hours - first_task_hours
     second_task["assignee"] = None
     second_task["locked"] = False
+    second_task["status"] = "todo"
+    second_task["actual_hours"] = None
     new_tasks.append(second_task)
 
     return new_tasks
