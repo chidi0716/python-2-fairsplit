@@ -45,17 +45,23 @@ def render_reassign_section():
 
     after_tasks = _apply_suggestion(tasks, suggestion)
     changes = [task for task in tasks if suggestion.get(task["id"], task.get("assignee")) != task.get("assignee")]
-    st.caption(f"以 {today} 到 {deadline} 的可用工時重算，只調整未完成且未鎖定的任務。這是建議，按「採用」才會寫入。")
 
     name_by_id = {member["id"]: member["name"] for member in members}
-    if changes:
-        _render_change_table(changes, suggestion, name_by_id)
-    else:
-        st.success("目前的分配和建議結果相同，不需要調整。")
-
-    # 重排前後的負載率與指標並排（只看未完成任務與剩餘可用工時）
+    # 重排前後的負載率與指標（只看未完成任務與剩餘可用工時）
     before_metrics = _metrics(_unfinished(tasks), remaining_capacities)
     after_metrics = _metrics(_unfinished(after_tasks), remaining_capacities)
+
+    # 換了人卻沒有比較平均，就不建議調整（spec 第 6 節第 1 項）
+    if changes and not _is_better(changes, before_metrics, after_metrics):
+        changes = []
+    caption = f"以 {today} 到 {deadline} 的可用工時重算，只調整未完成且未鎖定的任務。"
+    if changes:
+        st.caption(caption + "這是建議，按「採用」才會寫入。")
+        _render_change_table(changes, suggestion, name_by_id)
+    else:
+        st.caption(caption)
+        st.success("目前的分配已經夠平均，重排也不會更好，不需要調整。")
+
     _render_metrics_compare(members, before_metrics, after_metrics, name_by_id)
 
     if changes:
@@ -133,6 +139,19 @@ def _metrics(tasks, capacities):
         "gini": gini(rates),
         "overload": find_overload(rates),
     }
+
+
+def _is_better(changes, before, after):
+    """（內部用）判斷重排是否值得採用：有原本未指派的任務被指派、超載人數減少，
+    或標準差（取到小數 2 位，和畫面一致）變小，三者之一成立就算。
+    輸入：changes 會變動的任務 list；before、after 指標 dict
+    輸出：bool
+    """
+    if any(task.get("assignee") is None for task in changes):
+        return True
+    if len(after["overload"]) < len(before["overload"]):
+        return True
+    return round(after["std_dev"], 2) < round(before["std_dev"], 2)
 
 
 def _render_change_table(changes, suggestion, name_by_id):
