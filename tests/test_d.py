@@ -50,8 +50,8 @@ def case_5():
     check("案例 5 AI 失敗時提示手動新增", passed)
 
     environment = {
-        "AI_BASE_URL": "https://models.github.ai/inference",
-        "AI_MODEL": "openai/gpt-4o-mini",
+        "AI_BASE_URL": "https://generativelanguage.googleapis.com/v1beta/openai/",
+        "AI_MODEL": "gemini-3.1-flash-lite",
         "AI_API_KEY": "test-key",
     }
     with patch.dict(os.environ, environment, clear=True):
@@ -188,6 +188,82 @@ def case_8_task_editor():
         updated_task["est_hours"] == 3.0
         and updated_task["est_source"] == "manual"
         and "est_source" in disabled_columns,
+    )
+
+
+def case_15_5_task_inputs_and_preferred():
+    """案例 15.5：輸入初值依 session state 設定，無偏好負責人顯示空白。
+    輸入：共用專題初值與沒有偏好負責人的任務
+    輸出：輸入 key 取得初值且表格偏好欄為空字串
+    """
+    project = {
+        "description": "Demo 專題描述",
+        "project_type": "程式專題",
+        "member_level": "初學者",
+    }
+    session_state = {
+        "project": project,
+        "members": [],
+        "tasks": [
+            {
+                "id": "T1",
+                "title": "整理需求",
+                "est_hours": 2.0,
+                "est_source": "manual",
+                "preferred": None,
+                "assignee": None,
+                "locked": False,
+                "status": "todo",
+                "actual_hours": None,
+                "depends_on": [],
+            }
+        ],
+        "settings": {"ai_enabled": False},
+        "tasks_version": 0,
+    }
+    streamlit_mock = MagicMock()
+    streamlit_mock.session_state = session_state
+    streamlit_mock.text_area.return_value = project["description"]
+    streamlit_mock.text_input.side_effect = [
+        project["project_type"],
+        project["member_level"],
+    ]
+    streamlit_mock.button.return_value = False
+    streamlit_mock.data_editor.return_value = pd.DataFrame(
+        [
+            {
+                "id": "T1",
+                "title": "整理需求",
+                "est_hours": 2.0,
+                "est_source": "手動",
+                "preferred": "",
+                "assignee": None,
+                "locked": False,
+                "status": "todo",
+                "actual_hours": None,
+                "depends_on": [],
+            }
+        ]
+    )
+
+    with patch("ui.tasks.st", streamlit_mock):
+        render_tasks_tab()
+
+    calls = [
+        streamlit_mock.text_area.call_args,
+        *streamlit_mock.text_input.call_args_list,
+    ]
+    displayed_rows = streamlit_mock.data_editor.call_args.args[0]
+    check(
+        "案例 15.5 輸入初值從 session state 初始化且不傳 value",
+        session_state["tasks_description"] == project["description"]
+        and session_state["tasks_project_type"] == project["project_type"]
+        and session_state["tasks_member_level"] == project["member_level"]
+        and all("value" not in call.kwargs for call in calls),
+    )
+    check(
+        "任務表沒有偏好負責人時顯示空白",
+        displayed_rows.loc[0, "preferred"] == "",
     )
 
 
@@ -501,8 +577,8 @@ def case_16():
         ]
     )
     environment = {
-        "AI_BASE_URL": "https://models.github.ai/inference",
-        "AI_MODEL": "openai/gpt-4o-mini",
+        "AI_BASE_URL": "https://generativelanguage.googleapis.com/v1beta/openai/",
+        "AI_MODEL": "gemini-3.1-flash-lite",
         "AI_API_KEY": "test-key",
     }
     with patch.dict(os.environ, environment, clear=True):
@@ -523,7 +599,7 @@ def case_16():
     gemini_client.chat.completions.create.return_value = fake_client.chat.completions.create.return_value
     gemini_environment = {
         "AI_BASE_URL": "https://generativelanguage.googleapis.com/v1beta/openai/",
-        "AI_MODEL": "gemini-flash",
+        "AI_MODEL": "gemini-3.1-flash-lite",
         "AI_API_KEY": "test-key",
     }
     with patch.dict(os.environ, gemini_environment, clear=True):
@@ -602,6 +678,7 @@ def main():
     case_5()
     case_8()
     case_8_task_editor()
+    case_15_5_task_inputs_and_preferred()
     case_8_ai_warning()
     case_8_confirmation_warning()
     case_10()
