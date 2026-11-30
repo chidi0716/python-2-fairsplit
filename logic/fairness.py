@@ -145,3 +145,37 @@ def estimate_bias(tasks):
         average_ratios[member_id] = sum(ratios) / len(ratios)
 
     return average_ratios
+
+
+# ---------- v2.0 空殼（C 實作，spec 4.4、4.7、16.1） ----------
+
+def calc_work_share(tasks):
+    """（v2.0 空殼）每人分到的工時佔全組已分配工時的比例（spec 4.4）。
+    輸入：tasks 任務 list[dict]
+    輸出：dict（組員 id → 比例）
+    """
+    return {}
+
+
+def calc_time_share(capacities):
+    """（v2.0 空殼）每人可用工時佔全組可用工時的比例（spec 4.4）。
+    輸入：capacities 可用工時 dict
+    輸出：dict（組員 id → 比例）
+    """
+    return {}
+
+
+def calc_total_burden(tasks):
+    """（v2.0 空殼）每人整個專題的總負擔小時（spec 4.7）。
+    輸入：tasks 任務 list[dict]
+    輸出：dict（組員 id → 小時）
+    """
+    return {}
+
+
+def summarize_fairness(rates, overload, names):
+    """（v2.0 空殼）一句白話總結（spec 4.4）。
+    輸入：rates 負載率 dict；overload 超載組員 id list；names 組員 id → 姓名 dict
+    輸出：str
+    """
+    return "還沒有分配結果"

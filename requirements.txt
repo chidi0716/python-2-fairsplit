@@ -2,3 +2,5 @@ streamlit>=1.48
 pandas
 python-dotenv
 openai
+pypdf
+python-pptx

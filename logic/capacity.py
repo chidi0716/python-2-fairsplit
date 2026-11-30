@@ -32,3 +32,17 @@ def calc_capacity(member, start, deadline):
         member["unavailable_dates"],
     )
     return member["weekly_hours"] / 7 * available_days
+
+
+# ---------- v2.0 空殼（B 實作，spec 4.2、16.1） ----------
+
+DEFAULT_WEEKLY_HOURS = 6
+
+
+def effective_hours(members):
+    """（v2.0 空殼）算出每位組員的有效每週時數（spec 4.2）。
+    輸入：members 組員 list[dict]
+    輸出：dict（組員 id → 有效每週時數）
+    """
+    # 空殼：先直接用填的數字，沒填當 0
+    return {member["id"]: member.get("weekly_hours") or 0 for member in members}

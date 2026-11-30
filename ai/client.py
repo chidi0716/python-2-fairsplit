@@ -75,3 +75,13 @@ def call_ai(prompt, names):
     except Exception as error:
         logger.warning("AI 呼叫失敗：%s", type(error).__name__)
         return None
+
+
+# ---------- v2.0 空殼（D 實作，spec 5.4、16.1） ----------
+
+def parse_ai_json(text):
+    """（v2.0 空殼）把 AI 回傳文字解析成 dict 或 list（spec 5.4）。
+    輸入：text AI 回傳文字 str
+    輸出：dict、list 或 None
+    """
+    return None

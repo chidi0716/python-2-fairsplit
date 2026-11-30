@@ -226,3 +226,21 @@ def explain_reassign_with_ai(before, after, metrics):
     if not isinstance(explanation, str) or not explanation.strip():
         return ""
     return explanation.strip()
+
+
+# ---------- v2.0 空殼（D 實作，spec 5.3、5.4、16.1） ----------
+
+def normalize_task(task):
+    """（v2.0 空殼）寬鬆解析並清理單一任務（spec 5.4）。
+    輸入：task 單一任務 dict
+    輸出：(清理後的任務 dict 或 None, 訊息 str)
+    """
+    return None, "（空殼）尚未實作"
+
+
+def estimate_hours_with_ai(description, titles):
+    """（v2.0 空殼）請 AI 估計只有名稱的任務工時（spec 5.3）。
+    輸入：description 專題描述 str；titles 任務名稱 list
+    輸出：(dict：名稱 → 工時, 提示訊息 list)
+    """
+    return {}, ["AI 估計工時尚未完成"]

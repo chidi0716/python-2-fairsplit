@@ -18,7 +18,7 @@ def sort_tasks(tasks):
     return sorted_tasks
 
 
-def pick_member(task, loads, capacities):
+def pick_member(task, loads, capacities, skills=None):
     """選出接下這個任務的組員（spec 4.3 第 4、5 步）。
     輸入：task 任務 dict；loads 目前工時 dict（組員 id → 小時）；capacities 可用工時 dict
     輸出：組員 id str
@@ -63,7 +63,8 @@ def pick_member(task, loads, capacities):
     return best_member
 
 
-def assign_tasks(tasks, capacities):
+def assign_tasks(tasks, capacities, skills=None, only_unassigned=False):
+    # v2.0 空殼：skills、only_unassigned 先收下不使用，由 B 依 spec 4.3 實作
     """以貪心法分配任務（spec 4.3）。
     輸入：tasks 任務 list[dict]；capacities 可用工時 dict（組員 id → 小時）
     輸出：dict（任務 id → 組員 id），含鎖定與已完成任務；沒有人可分配時回傳空 dict

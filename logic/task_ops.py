@@ -3,6 +3,9 @@
 
 import math
 
+# 擅長項目與任務類型共用的清單（spec 3.1）
+CATEGORIES = ["資料蒐集", "文書撰寫", "簡報製作", "上台報告", "程式開發", "美編設計", "統整協調"]
+
 
 def next_task_id(tasks):
     """產生下一個任務 id。
@@ -18,7 +21,8 @@ def next_task_id(tasks):
     return "T" + str(highest_number + 1)
 
 
-def split_task(tasks, task_id):
+def split_task(tasks, task_id, parts=2):
+    # v2.0 空殼：parts 先收下，目前固定拆兩份，由 B 依 spec 4.6 實作
     """把任務拆成兩份（spec 4.6）。
     輸入：tasks 任務 list[dict]；task_id 任務 id str
     輸出：拆分後的新 list[dict]
@@ -61,7 +65,8 @@ def split_task(tasks, task_id):
     return new_tasks
 
 
-def merge_ai_tasks(existing, ai_tasks):
+def merge_ai_tasks(existing, ai_tasks, mode="replace"):
+    # v2.0 空殼：mode 先收下，目前一律為 "replace"，由 B 依 spec 16.1 實作
     """把 AI 拆出的任務併入現有任務（spec 5.4、案例 15）。
     輸入：existing 現有任務 list[dict]；ai_tasks 只含 title、est_hours 的合法任務 list[dict]
     輸出：新 list[dict]：保留鎖定或已完成的任務，刪除其他現有任務，AI 任務補齊欄位
@@ -91,3 +96,13 @@ def merge_ai_tasks(existing, ai_tasks):
         next_id_number += 1
 
     return merged_tasks
+
+
+# ---------- v2.0 空殼（B 實作，spec 4.6、16.1） ----------
+
+def copy_task_for_all(tasks, task_id, member_ids):
+    """（v2.0 空殼）全員參與：每位組員各一份同樣的任務（spec 4.6）。
+    輸入：tasks 任務 list[dict]；task_id 任務 id str；member_ids 組員 id list
+    輸出：新的 list[dict]
+    """
+    return list(tasks)

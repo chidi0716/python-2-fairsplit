@@ -39,3 +39,13 @@ def remove_member(members, tasks, member_id):
         new_tasks.append(new_task)
 
     return new_members, new_tasks
+
+
+# ---------- v2.0 空殼（A 實作，spec 16.1） ----------
+
+def parse_member_names(text, existing_names):
+    """（v2.0 空殼）把貼上的全組姓名拆成新姓名 list（逗號、頓號、換行分隔）。
+    輸入：text 貼上的文字 str；existing_names 現有姓名 list
+    輸出：新姓名 list
+    """
+    return []

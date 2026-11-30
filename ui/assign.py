@@ -5,7 +5,6 @@ import math
 import pandas as pd
 import streamlit as st
 
-from logic.capacity import calc_capacity
 from logic.planner import assign_tasks
 from ui.state import update_tasks
 
@@ -14,13 +13,10 @@ STATUS_LABELS = {"todo": "未開始", "doing": "進行中", "done": "已完成"}
 
 
 def render_assign_section():
-    """畫出分頁 3 上半：分配按鈕與指派表，並重算 capacities（spec 3.1、15.2）。
+    """畫出分頁 3 上半：分配按鈕與指派表（spec 3.1）。
     輸入：無（從 st.session_state 讀資料）
     輸出：無
     """
-    # 每次執行都重算可用工時，給分頁 3 下半（C）使用（spec 15.2）
-    _update_capacities()
-
     st.subheader("分配")
     tasks = st.session_state["tasks"]
     members = st.session_state["members"]
@@ -43,20 +39,6 @@ def render_assign_section():
 
 
 # ---------- 以下是本檔內部用的小函式 ----------
-
-def _update_capacities():
-    """（內部用）依 members 與專題期間重算每人的可用工時，寫入 capacities。
-    輸入：無
-    輸出：無
-    """
-    project = st.session_state["project"]
-    capacities = {}
-    for member in st.session_state["members"]:
-        capacities[member["id"]] = calc_capacity(member, project["start"], project["deadline"])
-    # 有變動才寫回
-    if capacities != st.session_state["capacities"]:
-        st.session_state["capacities"] = capacities
-
 
 def _run_assign():
     """（內部用，按鈕回呼）用貪心法分配，只把結果寫回未鎖定且未完成的任務（spec 4.3）。

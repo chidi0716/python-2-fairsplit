@@ -11,7 +11,7 @@ from ui.assign import render_assign_section
 from ui.availability import render_availability_tab
 from ui.metrics import render_metrics_section
 from ui.reassign import render_reassign_section
-from ui.state import update_tasks
+from ui.state import refresh_capacities, update_tasks
 from ui.tasks import render_tasks_tab
 
 # 資料夾以本檔所在位置為基準，從其他資料夾啟動也讀得到（spec 13）
@@ -19,7 +19,7 @@ DATA_DIR = Path(__file__).parent / "data"
 DEMO_DIR = DATA_DIR / "demo"
 
 # 15.2 的共用 key；其他 key 都是各畫面自用的暫存 key
-SHARED_KEYS = ["project", "members", "tasks", "tasks_version", "capacities", "settings"]
+SHARED_KEYS = ["project", "members", "tasks", "tasks_version", "undo", "capacities", "settings"]
 
 # 彈窗裡寫的 AI 服務名稱（spec 5.5 選定的服務）
 AI_SERVICE_NAME = "Google Gemini API"
@@ -41,6 +41,8 @@ def init_state():
         st.session_state["tasks"] = load_json(str(DATA_DIR / "tasks.json"), {"tasks": []})["tasks"]
     if "tasks_version" not in st.session_state:
         st.session_state["tasks_version"] = 0
+    if "undo" not in st.session_state:
+        st.session_state["undo"] = None
     if "capacities" not in st.session_state:
         st.session_state["capacities"] = {}
     if "settings" not in st.session_state:
@@ -297,6 +299,8 @@ def _load_demo():
         if key not in SHARED_KEYS:
             del st.session_state[key]
     update_tasks(load_json(str(DEMO_DIR / "tasks.json"), {"tasks": []})["tasks"])
+    # 換成另一份資料後，舊的「復原上一步」已經沒有意義
+    st.session_state["undo"] = None
 
 
 def _cancel_demo():
@@ -314,13 +318,14 @@ render_sidebar()
 
 # 第一次使用的人照這個順序操作（spec 3.1）
 st.markdown("**使用順序**：① 任務：列出要做的事 → ② 可用時間：每人填每週有空幾小時 → ③ 分配與指標：按「分配」看每人的負載")
+# 畫分頁前先重算可用工時，三個分頁讀到的才都是最新值（spec 15.5）
+refresh_capacities()
 tab_tasks, tab_availability, tab_assign = st.tabs(["任務", "可用時間", "分配與指標"])
 with tab_tasks:
     render_tasks_tab()
 with tab_availability:
     render_availability_tab()
 with tab_assign:
-    # 先分配再畫指標：render_metrics_section 讀取 render_assign_section 算好的 capacities（spec 15.5）
     render_assign_section()
     st.divider()
     render_metrics_section()
