@@ -1,6 +1,7 @@
 # 分頁 3 下半：圖表與指標（負責：C）
 # 規格：docs/spec.md 第 16 節，函式名稱、參數與回傳型別須完全一致。
 
+import altair as alt
 import pandas as pd
 import streamlit as st
 
@@ -52,8 +53,12 @@ def render_metrics_section():
             })
 
     if chart_rows:
-        chart_data = pd.DataFrame(chart_rows).set_index("組員")
-        st.bar_chart(chart_data, y="負載率")
+        chart_data = pd.DataFrame(chart_rows)
+        chart = alt.Chart(chart_data).mark_bar().encode(
+            x=alt.X("組員", sort=None, axis=alt.Axis(labelAngle=0)),
+            y="負載率",
+        )
+        st.altair_chart(chart, use_container_width=True)
     else:
         st.info("目前沒有組員可顯示負載率。")
 
