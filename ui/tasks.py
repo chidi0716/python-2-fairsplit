@@ -27,19 +27,22 @@ def render_tasks_tab():
         st.warning(message)
 
     st.subheader("任務")
+    if "tasks_description" not in st.session_state:
+        st.session_state["tasks_description"] = project.get("description", "")
+    if "tasks_project_type" not in st.session_state:
+        st.session_state["tasks_project_type"] = project.get("project_type", "")
+    if "tasks_member_level" not in st.session_state:
+        st.session_state["tasks_member_level"] = project.get("member_level", "")
     description = st.text_area(
         "專題描述",
-        value=project.get("description", ""),
         key="tasks_description",
     )
     project_type = st.text_input(
         "專題類型（選填）",
-        value=project.get("project_type", ""),
         key="tasks_project_type",
     )
     member_level = st.text_input(
         "組員程度（選填）",
-        value=project.get("member_level", ""),
         key="tasks_member_level",
     )
     project["description"] = description
@@ -138,7 +141,7 @@ def render_tasks_tab():
     for task in tasks:
         row = dict(task)
         row["est_source"] = "AI 估計" if task.get("est_source") == "ai" else "手動"
-        row["preferred"] = member_name_by_id.get(task.get("preferred"), "")
+        row["preferred"] = member_name_by_id.get(task.get("preferred")) or ""
         rows.append(row)
 
     columns = [
