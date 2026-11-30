@@ -9,7 +9,12 @@ import pandas as pd
 
 from ai.availability import parse_availability_with_ai
 from ai.client import call_ai, mask_names
-from ai.tasks import build_task_prompt, split_tasks_with_ai, validate_task
+from ai.tasks import (
+    build_task_prompt,
+    explain_reassign_with_ai,
+    split_tasks_with_ai,
+    validate_task,
+)
 from logic.validators import validate_availability
 from ui.tasks import render_tasks_tab
 
@@ -607,6 +612,63 @@ def case_16():
     )
 
 
+def case_reassign_explanation():
+    """第二版：依分配與指標產生去識別的重排說明。
+    輸入：重排前後指派、指標與預先設定的 AI 回應
+    輸出：白話說明；AI 失敗或回應格式錯誤時回傳空字串
+    """
+    before = {"T1": "m1", "T2": "m2"}
+    after = {"T1": "m2", "T2": "m2"}
+    metrics = {
+        "before": {
+            "rates": {"m1": 0.9, "m2": 0.4},
+            "max_min_ratio": 2.25,
+            "std_dev": 0.25,
+            "gini": 0.25,
+            "overload": ["m1"],
+        },
+        "after": {
+            "rates": {"m1": 0.3, "m2": 0.7},
+            "max_min_ratio": 2.33,
+            "std_dev": 0.2,
+            "gini": 0.2,
+            "overload": [],
+        },
+    }
+    with patch(
+        "ai.tasks.call_ai",
+        return_value='{"explanation": "任務 1 改由組員 2 負責，超載情況已解除。"}',
+    ) as call_ai_mock:
+        explanation = explain_reassign_with_ai(before, after, metrics)
+
+    prompt, names = call_ai_mock.call_args.args
+    check(
+        "重排說明以去識別資料呼叫 AI 並回傳文字",
+        explanation == "任務 1 改由組員 2 負責，超載情況已解除。"
+        and names == []
+        and "任務1" in prompt
+        and "組員1" in prompt
+        and "T1" not in prompt
+        and "m1" not in prompt
+        and "最大最小比" in prompt,
+    )
+
+    responses = [
+        None,
+        "不是 JSON",
+        '{"explanation": "   "}',
+    ]
+    with patch("ai.tasks.call_ai", side_effect=responses):
+        fallbacks = [
+            explain_reassign_with_ai(before, after, metrics)
+            for _ in responses
+        ]
+    check(
+        "重排說明在 AI 失敗或回應無效時回傳空字串",
+        fallbacks == ["", "", ""],
+    )
+
+
 def main():
     """依序執行 D 的離線驗收案例。
     輸入：無
@@ -622,6 +684,7 @@ def main():
     case_10()
     case_11()
     case_16()
+    case_reassign_explanation()
     if not all(results):
         sys.exit(1)
 
