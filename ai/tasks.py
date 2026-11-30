@@ -133,4 +133,96 @@ def explain_reassign_with_ai(before, after, metrics):
     輸入：before、after 重排前後的分配 dict；metrics 指標 dict
     輸出：白話說明 str
     """
-    return ""
+    if not isinstance(before, dict) or not isinstance(after, dict):
+        return ""
+    if not isinstance(metrics, dict):
+        return ""
+
+    before_metrics = metrics.get("before")
+    after_metrics = metrics.get("after")
+    if not isinstance(before_metrics, dict) or not isinstance(after_metrics, dict):
+        return ""
+
+    task_ids = list(dict.fromkeys([*before, *after]))
+    task_labels = {
+        task_id: f"任務{index}"
+        for index, task_id in enumerate(task_ids, start=1)
+    }
+
+    member_ids = []
+    for assignee in [*before.values(), *after.values()]:
+        if assignee is not None and assignee not in member_ids:
+            member_ids.append(assignee)
+    for snapshot in (before_metrics, after_metrics):
+        rates = snapshot.get("rates")
+        overload = snapshot.get("overload")
+        if not isinstance(rates, dict) or not isinstance(overload, list):
+            return ""
+        for member_id in [*rates, *overload]:
+            if member_id not in member_ids:
+                member_ids.append(member_id)
+    member_labels = {
+        member_id: f"組員{index}"
+        for index, member_id in enumerate(member_ids, start=1)
+    }
+
+    def assignee_label(member_id):
+        return "未指派" if member_id is None else member_labels[member_id]
+
+    changes = [
+        {
+            "任務": task_labels[task_id],
+            "重排前": assignee_label(before.get(task_id)),
+            "重排後": assignee_label(after.get(task_id)),
+        }
+        for task_id in task_ids
+        if before.get(task_id) != after.get(task_id)
+    ]
+    if not changes:
+        return ""
+
+    def summarize_metrics(snapshot):
+        return {
+            "各組員負載率": {
+                member_labels[member_id]: round(rate, 3)
+                for member_id, rate in snapshot["rates"].items()
+            },
+            "最大最小比": snapshot.get("max_min_ratio"),
+            "標準差": round(snapshot["std_dev"], 3),
+            "Gini": round(snapshot["gini"], 3),
+            "超載組員": [
+                member_labels[member_id]
+                for member_id in snapshot["overload"]
+            ],
+        }
+
+    details = {
+        "分配變更": changes,
+        "指標比較": {
+            "重排前": summarize_metrics(before_metrics),
+            "重排後": summarize_metrics(after_metrics),
+        },
+    }
+    prompt = "\n".join(
+        [
+            "你是 FairSplit 公平分工工具的助理。請用繁體中文簡短說明這次重排調整了什麼，以及負載率和公平指標有何變化。",
+            "只根據提供的資料，不要臆測任務內容；若指標沒有改善，也要如實指出。",
+            "只回傳 JSON，格式為：{\"explanation\": \"說明文字\"}",
+            "資料：",
+            json.dumps(details, ensure_ascii=False, allow_nan=False),
+        ]
+    )
+    response = call_ai(prompt, [])
+    if not response:
+        return ""
+
+    try:
+        result = json.loads(_strip_json_fence(response))
+    except (json.JSONDecodeError, TypeError):
+        return ""
+    if not isinstance(result, dict):
+        return ""
+    explanation = result.get("explanation")
+    if not isinstance(explanation, str) or not explanation.strip():
+        return ""
+    return explanation.strip()
