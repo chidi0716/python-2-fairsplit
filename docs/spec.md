@@ -136,12 +136,12 @@ flowchart LR
 |---|---|---|---|
 | 使用教學 | `st.dialog` 或主畫面卡片 | 沒有組員時自動出現；`settings.tutorial_seen` 為 true 後不再自動出現，側欄「使用教學」按鈕可重開。三步驟：① 專題名稱與起訖日 ② 一次貼上全組姓名（逗號、頓號或換行分隔，重複與空白略過）③ 三個分頁的用法 | A |
 | 主畫面頂端 | `markdown`、`tabs` | 會變的使用狀態：「① 任務 ✅ 12 個 → ② 可用時間 ⚠️ 3/4 人已填 → ③ 分配 ⬜ 尚未分配」；專題進行中顯示「專題進行中：第 2 週／共 4 週」（週次算法見 4.7） | A |
-| 側欄 | `text_input`、`date_input`、按鈕、`expander` | 頂端「專題期間 11/30–12/27（第 1 週／共 4 週）」；專題名稱、起始日、截止日；組員名單（新增、改名、刪除；做過任務的人改為「不再參與」；專題開始後新增的組員問「從哪天開始參與」，預設今天）；「資料備份」區（下載備份、還原備份）；「新專題」（先提示下載備份，確認後清空）；「試用範例」區（載入 Demo，先跳確認）；「使用教學」「資料使用說明」按鈕 | A |
+| 側欄 | `text_input`、`date_input`、按鈕、`expander` | 頂端「專題期間 11/30–12/27（第 1 週／共 4 週）」；專題名稱、起始日、截止日；組員名單（新增時可一次貼上多人；每人的「編輯」可改名、刪除，按下前先寫出會改哪些；做過任務的人改為「不再參與」，可再「恢復參與」；專題開始後新增的組員問「從哪天開始參與」，預設今天）；「資料備份」區（下載備份、還原備份）；「新專題」（先提示下載備份，確認後清空並打開使用教學）；「試用範例」區（兩個按鈕：「剛開始分工」與「專題進行中（第 2 週）」，載入 `data/demo/` 並把日期平移成起始日為今天或 7 天前；後者先用貪心法分配好並把一個任務設為進行中；會覆蓋目前資料）；「使用教學」「資料使用說明」按鈕 | A |
 | 分頁 1「任務」 | `text_area`、`file_uploader`、按鈕、`data_editor`、`chat_input` | 專題描述（少於 15 字時提示「描述越具體，AI 拆的任務越貼近你們的專題」）；上傳檔案（png、jpg、txt、pdf、pptx，可多個，只在這次使用中，不存檔）；「AI 拆任務」（沒有任務時直接拆；已有任務時選「補充缺少的任務」（預設）或「全部重新拆」，後者先列出會刪除的任務再確認）；任務表（任務名稱、工時、類型、截止日、固定；工時留空顯示「待估」，AI 估的工時旁標「AI」；截止日晚於專題截止日或早於起始日時保留原日期，並在表格上方提示「○○的截止日不在專題期間內」；表格下方說明怎麼新增與刪除；依截止日排序）；有待估任務時顯示「AI 估計工時」；「拆給幾人」與「全員參與」（選任務後執行，4.6）；刪除已完成任務時先提醒；AI 對話（輸入要求，AI 提出修改，顯示差異，按「套用」才寫入；可接續對話、有「清除對話」，規則見 5.3「AI 對話的共同規則」） | D |
-| 分頁 2「可用時間」 | 每位組員一張卡片：`number_input`、`multiselect`、`expander` | 頂端總覽：「任務共 56 小時（另有 2 個待估）；大家可用 48 小時，還差 8 小時；平均每人每週約需 7 小時」（任務工時含未指派、不含待估；可用工時為 `capacities` 總和；「平均每人每週約需」= 任務工時 ÷ 參與人數 n ÷ 專題天數 × 7，四捨五入到小數 1 位；可用工時足夠時把「還差 X 小時」換成「時間足夠」；沒有待估任務時不寫括號；有人用估計時數時加「（時數是估計值）」）；每張卡片：每週可用小時（可留空，留空時顯示「以 X 小時估算」）、擅長項目（多選）、可用工時；修改即存檔，不需按確認；超過 40 小時時提醒「確定嗎？」；「進階」收合：請假日期區間（可新增多段）、一句話 AI 解析（成功用藍色提示，失敗或略過用黃色）、這段期間不參與（勾選即把 `active` 設為 false；他負責的未完成、未固定任務先列出，確認後改為未指派，與 `remove_member` 相同；取消勾選即恢復參與） | A |
+| 分頁 2「可用時間」 | 每位組員一張卡片：`number_input`、`multiselect`、`expander` | 頂端總覽：「任務共 56 小時（另有 2 個待估）；大家可用 48 小時，還差 8 小時；平均每人每週約需 7 小時」（任務工時含未指派、不含待估；可用工時為 `capacities` 總和；「平均每人每週約需」= 任務工時 ÷ 參與人數 n ÷ 專題天數 × 7，四捨五入到小數 1 位；可用工時足夠時把「還差 X 小時」換成「時間足夠」；沒有待估任務時不寫括號；有人用估計時數時加「（時數是估計值）」）；每張卡片：每週可用小時（可留空，留空時顯示「以 X 小時估算」）、擅長項目（多選）、可用工時；修改即存檔，不需按確認；超過 40 小時時提醒「確定嗎？」；「進階」收合：請假日期區間（可新增多段）、一句話 AI 解析（結果用藍色提示，按「套用」才寫入；失敗或略過用黃色）、這段期間不參與（按下後先列出他負責的未完成任務，確認後把 `active` 設為 false，這些任務改為未指派並取消固定，與 `remove_member` 相同；之後可按「恢復參與」） | A |
 | 分頁 3 上半「分配」 | 按鈕、`data_editor`、`radio` | 主按鈕：沒有任何任務指派過時為「分配」，之後為「分配未指派的任務」；次要按鈕「全部重新分配」（先確認）；「復原上一步」（分配、全部重新分配、採用重排、AI 套用之後出現，按鈕寫出要復原的動作，例如「復原：分配」；之後只要有其他修改就消失，見 15.2 `undo`）；任務或可用時間在上次分配後有變動時提示「資料有變動，建議重新分配」；切換「依任務／依組員」：依任務是指派表（負責人、固定、狀態、實際工時、截止日唯讀），依組員是每人一區塊（任務清單、合計工時、任務數）；有未完成任務的負責人可用工時為 0 時警告「○○沒有可用時間，請改派」（手動指派或之後改成不參與都會出現）；有待估任務時提示「還有 N 個任務沒有工時，不會被分配」；「分工結果（純文字）」：勾選要包含的項目，`st.code` 一鍵複製並可下載 .txt | A |
 | 分頁 3 下半「公平指標」 | `altair_chart`、`metric`、`warning`、`expander` | 最上方一句白話總結（`summarize_fairness`；有任何組員的時數是用估計值補的（4.2 第 3、4 點）時，在總結後加「（時數是估計值）」，超載提示也加同一句）；一句說明「負載率＝分到的工時 ÷ 有空的工時；超過 1 代表做不完」；負載率長條圖（依組員名單順序、y 軸至少到 1、在 1 畫上限虛線、可用工時 0 的人保留位置並標「未參與」）；每人負載率與算式；每人「工作量佔比 vs 時間佔比」；全組完成率；超載提示；有人分到 0 個任務時提示「○○目前沒有分到任務」；問題附下一步（全組時間不夠：「還差 X 小時：延後截止日、刪減任務或請大家增加時間」；單一任務超過任何人的可用工時：「建議拆給多人」）；「詳細數據」收合（最大最小比、標準差、Gini、每人可用工時、分配工時、任務數、完成率、實際工時偏差）；AI 分工意見對話（可提出換人建議：先顯示「套用後」的白話總結與每人負載率前後比較，按「套用」才寫入，可復原；按「不要」就丟棄；可接續對話、有「清除對話」，規則見 5.3「AI 對話的共同規則」） | C |
-| 分頁 3「追進度」 | `expander`、按鈕 | 不是「專題進行中」（4.7）時不顯示；專題進行中時移到分頁 3 最上方。內容：提示先更新狀態與實際工時；落後判定；每人「總負擔」與「剩下的時間夠不夠」（4.7）；最少變動重排建議（列出要移動的任務）、前後比較、「採用」、「AI 說明原因」；無法改善時說明原因與下一步 | A |
+| 分頁 3「追進度」 | `expander`、按鈕 | 不是「專題進行中」（4.7）時不顯示；專題進行中時移到分頁 3 最上方。內容：提示先更新狀態與實際工時；落後判定；每人「總負擔」與「剩下的時間夠不夠」；低估提醒（4.7）；最少變動重排建議（列出要移動的任務）、前後比較、「採用」、「AI 說明原因」；無法改善時說明原因與下一步 | A |
 
 AI 按鈕在 `ai_enabled` 為 `false` 時停用（`disabled=True`）。呼叫 AI 期間用 `st.spinner("AI 處理中…")` 顯示等待，並以該分頁自己的 key（例如 `tasks_ai_running`）在處理完成前停用同一組按鈕，避免連按送出兩次請求。
 
@@ -265,6 +265,8 @@ C_i     = H_i ÷ 7 × 可用天數
 **剩下的時間**：R_i = 從今天到截止日的可用工時；r_i = 該組員未完成任務（進行中＋未開始）的工時。r_i > R_i 代表他剩下的時間做不完自己的任務。
 
 **落後判定**：全組 Σr ÷ ΣR > 1 時判定落後，並顯示「還差 Σr − ΣR 小時：延後截止日、刪減任務或請大家增加時間」。
+
+**低估提醒**：工時估太少要等任務完成才看得出來，所以用過去的經驗提早提醒。組員的 `estimate_bias`（第 6 節第 3 項）大於 1 時，把他的 r_i 乘上這個比值；r_i ≤ R_i 但乘上後 > R_i 時，提醒「○○過去完成的任務平均多花 X%，照這個經驗，剩下的任務約需 Y 小時，超過他剩下的 Z 小時，可能做不完」。只提醒，不改工時，也不影響重排。
 
 **最少變動重排**（`reassign_unfinished(tasks, members, start, today, deadline)`，`members` 為補好有效時數的組員）：
 
@@ -467,7 +469,7 @@ FairSplit 會記錄哪些資料
 
 ### 7.1 3 分鐘 Demo 腳本
 
-使用 `data/demo/` 的固定資料：4 人中 3 人的可用時間已預先填好，第 4 人留空。
+使用 `data/demo/` 的固定資料（側欄「試用範例」載入，日期自動平移到今天附近）：4 人中 3 人的可用時間已預先填好，第 4 人留空。「切到第 2 週」用「試用範例」的「專題進行中（第 2 週）」。
 
 | 時間 | 畫面 | 講什麼 |
 |---|---|---|
@@ -798,15 +800,15 @@ python-2-fairsplit/
 |---|---|---|---|
 | `project` | dict，格式同 `project.json` | `app.py` 側欄與 `ui/guide`（A）；`description` 由 `ui/tasks` 寫入（D） | A、C、D |
 | `members` | `list[dict]`，格式同 `members.json` 的 `members` | `app.py` 側欄、`ui/guide`、`ui/availability`（A） | A、C、D |
-| `tasks` | `list[dict]`，格式同 `tasks.json` 的 `tasks` | 一律透過 `update_tasks`（A）：`ui/tasks`（D）；`ui/assign`、`ui/reassign`、側欄刪除組員（A）；`ui/metrics` 套用 AI 換人建議，被換人的任務改 `assignee` 並設為固定（C） | A、C、D |
+| `tasks` | `list[dict]`，格式同 `tasks.json` 的 `tasks` | 一律透過 `update_tasks`（A）：`ui/tasks`（D）；`ui/assign`、`ui/reassign`、`ui/availability`（設為不參與）、側欄刪除組員與載入資料（A）；`ui/metrics` 套用 AI 換人建議，被換人的任務改 `assignee` 並設為固定（C） | A、C、D |
 | `tasks_version` | int | 只由 `update_tasks` 在寫入 `tasks` 後加 1（A） | A、D（`data_editor` 的 `key` 加上此數字） |
-| `undo` | dict 或 None：`{"label": "分配", "tasks": [...]}` | `update_tasks` 帶 `undo_label` 時存入寫入前的 `tasks`；沒帶 `undo_label` 的寫入（一般手動修改）設為 None，避免復原時吃掉後來的修改；載入 Demo、還原備份、新專題時設為 None（A） | A（「復原上一步」） |
+| `undo` | dict 或 None：`{"label": "分配", "tasks": [...]}` | `update_tasks` 帶 `undo_label` 時存入寫入前的 `tasks`；沒帶 `undo_label` 的寫入（一般手動修改）設為 None，避免復原時吃掉後來的修改；載入試用範例、還原備份、新專題時設為 None（A） | A（「復原上一步」） |
 | `capacities` | dict：組員 id → 可用工時 | `ui/state` 的 `refresh_capacities`，由 `app.py` 每次執行時在畫出分頁前呼叫，依 `members`（先經 `effective_hours`）與 `project` 重算（A） | A、C（`ui/metrics`）、D（`ui/tasks` 的 AI 對話專題背景） |
 | `settings` | dict，格式同 `settings.json` | `app.py` 告知彈窗、`ui/guide`（A） | A、C、D（判斷 AI 按鈕是否停用） |
 
 B 只寫 `logic/` 函式，不直接讀寫 `st.session_state`。
 
-各 `ui/` 檔案只在自己檔案內使用的暫存 key（輸入元件的 `key`、確認彈窗的開關、對話紀錄等）不算共用 key，不必列入上表，但一律以檔名開頭，例如 `tasks_description`、`tasks_chat_history`、`availability_hours_m1`，不跨檔案讀寫。例外：側欄「載入 Demo」「還原備份」「新專題」會清掉上表以外的所有 key（對話紀錄、待套用的建議都在其中），並把 `undo` 設為 None，讓各分頁的輸入元件改從新資料讀值（輸入元件的寫法見 15.5）。
+各 `ui/` 檔案只在自己檔案內使用的暫存 key（輸入元件的 `key`、確認彈窗的開關、對話紀錄等）不算共用 key，不必列入上表，但一律以檔名開頭，例如 `tasks_description`、`tasks_chat_history`、`availability_hours_m1`，不跨檔案讀寫。例外：側欄「試用範例」「還原備份」「新專題」會清掉上表以外的所有 key（對話紀錄、待套用的建議都在其中），並把 `undo` 設為 None，讓各分頁的輸入元件改從新資料讀值（輸入元件的寫法見 15.5）。
 
 **自動存檔**：`app.py` 在每次執行的最後呼叫 `save_all`，只在 `project`、`members`、`tasks`、`settings` 和上次讀取或寫入時不同才寫回 `data/`。寫入前檢查檔案修改時間；檔案在本次讀取後被別處改過時不寫入，改為提示「資料在其他分頁被修改，請重新整理」。重新整理頁面後，`init_state` 從 `data/` 讀回資料並經 `normalize_data` 補齊欄位。
 
@@ -831,17 +833,18 @@ B 只寫 `logic/` 函式，不直接讀寫 `st.session_state`。
 |---|---|---|
 | `ui/state`（A） | `effective_hours`、`calc_capacity`（`refresh_capacities`） | B |
 | `ui/availability`（A） | `effective_hours`、`CATEGORIES`、`parse_availability_with_ai` | B、D |
-| `ui/assign`（A） | `assign_tasks`；`calc_load_rates` | B、C |
+| `ui/assign`（A） | `assign_tasks` | B |
+| `app.py`（A） | `effective_hours`、`calc_capacity`、`assign_tasks`（「試用範例」的專題進行中） | B |
 | `ui/tasks`、`ai/tasks`、`ai/chat`（D） | `next_task_id`、`split_task`、`copy_task_for_all`、`merge_ai_tasks`、`CATEGORIES` | B |
 | `ui/tasks`（D） | `update_tasks`、`capacities` | A |
 | `ui/metrics`（C） | `capacities`；`update_tasks`（套用 AI 換人建議）；`chat_about_assignment` | A、D |
 | `ui/metrics`（C）、`ui/tasks`（D） | `build_chat_context`（給 AI 對話的專題背景） | A |
-| `ui/reassign`（A） | `effective_hours`、`calc_capacity`、`reassign_unfinished`；`calc_load_rates`、`calc_total_burden`、`max_min_ratio`、`std_dev`、`gini`、`find_overload`；`explain_reassign_with_ai` | B、C、D |
+| `ui/reassign`（A） | `effective_hours`、`calc_capacity`、`reassign_unfinished`；`calc_load_rates`、`calc_total_burden`、`estimate_bias`、`max_min_ratio`、`std_dev`、`gini`、`find_overload`；`explain_reassign_with_ai` | B、C、D |
 
 ### 15.5 Streamlit 實作注意事項
 
 - **程式改寫輸入元件的值**：例如把 AI 解析出的每週小時填進 `number_input`。要在按鈕的 `on_click` 回呼函式裡改寫該元件 `key` 對應的 `session_state`；元件畫出後才改會出錯。
-- **輸入元件的初值**：有 `key` 的輸入元件不要同時傳 `value=`，改成畫出元件前檢查，`session_state` 沒有這個 key 時才從共用資料帶入初值。同時傳 `value=` 時，key 被清掉後瀏覽器仍會送回舊的輸入，載入 Demo 後畫面會停在舊資料。
+- **輸入元件的初值**：有 `key` 的輸入元件不要同時傳 `value=`，改成畫出元件前檢查，`session_state` 沒有這個 key 時才從共用資料帶入初值。同時傳 `value=` 時，key 被清掉後瀏覽器仍會送回舊的輸入，載入試用範例後畫面會停在舊資料。
 - **可編輯表格**：`st.data_editor` 以 `session_state` 的資料為輸入，`key` 分頁 1 寫成 `"tasks_editor_" + str(tasks_version)`、分頁 3 寫成 `"assign_editor_" + str(tasks_version)`；回傳值與原資料不同時才呼叫 `update_tasks` 寫回。沒填完的列（名稱空白）不寫入，但不擋住其他列的修改。
 - **表格欄位設定**：負責人與類型用 `st.column_config.SelectboxColumn`；截止日用 `DateColumn`（限專題期間）；由 `ui/` 的檔案負責姓名與組員 id 的轉換：畫面顯示姓名，寫回 `tasks` 時存 id；狀態顯示「未開始／進行中／已完成」；工時用 `NumberColumn`（0.5–20，間隔 0.5，可留空），工時改得和原本不同時由程式把 `est_source` 改成 `"manual"`；新增的列由程式用 `next_task_id` 補上 id 與預設欄位。
 - **日期格式**：`date_input` 取得的日期，在 `ui/` 的檔案用 `.isoformat()` 轉成 `"YYYY-MM-DD"` 字串後才傳給邏輯函式；邏輯函式只接受字串。
@@ -869,8 +872,11 @@ B 只寫 `logic/` 函式，不直接讀寫 `st.session_state`。
 | `parse_backup(text)` | logic/export | 備份檔文字 str | (資料 dict 或 None, 錯誤訊息 str 或 None)；不是 FairSplit 備份時訊息為「這不是 FairSplit 的備份檔」；資料經 `normalize_data` |
 | `format_summary(project, members, tasks, capacities, options)` | logic/export | dict、list、list、dict、選項 set | 純文字摘要 str，格式見案例 40 |
 | `build_chat_context(project, members, tasks, capacities, today)` | logic/export | dict、list、list、可用工時 dict、今天日期 str | AI 對話的專題背景 str，內容見 5.3「AI 對話的共同規則」第 1 點（案例 47） |
+| `format_week(start, deadline, today)` | logic/export | 日期 str ×3 | 週次 str，例如「第 2 週／共 4 週」「尚未開始（共 4 週）」「已過截止日」（4.7） |
+| `is_in_progress(project, tasks, today)` | logic/export | dict、list、今天日期 str | bool：是否「專題進行中」（4.7） |
 | `init_state()`、`show_notice()`、`render_sidebar()`、`save_all()` | app | 無 | 無（15.2、5.6、3.1） |
-| `render_guide()` | ui/guide | 無 | 無（使用教學，3.1） |
+| `render_guide()` | ui/guide | 無 | bool：有顯示使用教學時回傳 True，由 `app.py` 存檔後停止畫出分頁（3.1） |
+| `open_guide()` | ui/guide | 無 | 無：重新打開使用教學（側欄按鈕回呼） |
 | `render_availability_tab()` | ui/availability | 無 | 無（分頁 2） |
 | `update_tasks(new_tasks, undo_label=None)` | ui/state | 任務 list、復原標籤 str 或 None | 無：寫入 `tasks`、`tasks_version` 加 1；有 `undo_label` 時先把寫入前的 `tasks` 存進 `undo`，沒有時把 `undo` 設為 None（案例 44、48） |
 | `undo_last()` | ui/state | 無 | 無：把 `undo` 的任務寫回並清空 `undo` |

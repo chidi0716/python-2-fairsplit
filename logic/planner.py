@@ -1,9 +1,9 @@
+# 排序與分配（負責：B）
+# 規格：docs/spec.md 第 16 節，函式名稱、參數與回傳型別須完全一致。
 from heapq import heappop, heappush
 
 from logic.capacity import calc_capacity
 
-# 排序與分配（負責：B）
-# 規格：docs/spec.md 第 16 節，函式名稱、參數與回傳型別須完全一致。
 SKILL_TOLERANCE = 0.1
 
 

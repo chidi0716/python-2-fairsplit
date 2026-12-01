@@ -1,4 +1,4 @@
-# 第二版：重排建議區塊（負責：A）
+# 分頁 3「追進度」：落後判定、總負擔、最少變動重排（負責：A）
 # 規格：docs/spec.md 第 16 節，函式名稱、參數與回傳型別須完全一致。
 from datetime import date
 
@@ -6,132 +6,199 @@ import pandas as pd
 import streamlit as st
 
 from ai.tasks import explain_reassign_with_ai
-from logic.capacity import calc_capacity
-from logic.fairness import calc_load_rates, find_overload, gini, max_min_ratio, std_dev
+from logic.capacity import calc_capacity, effective_hours
+from logic.export import format_week, is_in_progress
+from logic.fairness import (
+    calc_load_rates, calc_total_burden, estimate_bias, find_overload, gini, max_min_ratio, std_dev,
+)
 from logic.planner import reassign_unfinished
 from ui.state import update_tasks
 
 
 def render_reassign_section():
-    """畫出重排建議：建議重排、前後指標並排、採用（第二版）。
+    """專題進行中時，在分頁 3 最上方畫出追進度區塊（spec 3.1、4.7）；其他時候不顯示。
     輸入：無（從 st.session_state 讀資料）
     輸出：無
     """
-    st.subheader("重排建議")
-    if st.session_state.pop("reassign_adopted", False):
-        st.success("已採用重排建議。")
-    members = st.session_state["members"]
+    project = st.session_state["project"]
     tasks = st.session_state["tasks"]
-    unfinished = [task for task in tasks if task.get("status") != "done"]
-    if not members or not unfinished:
-        st.info("目前沒有未完成的任務，不需要重排。")
+    members = st.session_state["members"]
+    today = date.today().isoformat()
+    if not members or not is_in_progress(project, tasks, today):
         return
 
-    today, deadline = _remaining_period(st.session_state["project"])
-    if today is None:
-        st.info("專題已經過了截止日，不提供重排建議。")
-        return
+    with st.container(border=True):
+        st.subheader(f"追進度：{format_week(project['start'], project['deadline'], today)}")
+        st.caption("先在下方的指派表更新每個任務的「狀態」與「實際工時」，這裡的判斷與建議會跟著更新。")
+        if st.session_state.pop("reassign_adopted", False):
+            st.success("已採用重排建議。不滿意可以按下方的「復原：採用重排」。")
 
-    # 從今天算到截止日的剩餘可用工時（spec 第 6 節）
-    remaining_capacities = {}
-    for member in members:
-        remaining_capacities[member["id"]] = calc_capacity(member, today, deadline)
-    _render_behind_check(unfinished, remaining_capacities)
+        # 補好有效時數（沒填的人用平均），R_i 用今天到截止日，C_i 用整段期間（spec 4.7）
+        hours = effective_hours(members)
+        filled_members = [{**member, "weekly_hours": hours[member["id"]]} for member in members]
+        remaining = {
+            member["id"]: calc_capacity(member, today, project["deadline"]) for member in filled_members
+        }
+        _render_behind_check(tasks, remaining)
+        _render_member_table(tasks, members, remaining)
+        _render_bias_warning(tasks, members, remaining)
 
-    suggestion = reassign_unfinished(tasks, members, today, deadline)
-    if not suggestion:
-        st.info("剩下的期間沒有人有可用工時，無法建議重排。")
-        return
-
-    after_tasks = _apply_suggestion(tasks, suggestion)
-    changes = [task for task in tasks if suggestion.get(task["id"], task.get("assignee")) != task.get("assignee")]
-
-    name_by_id = {member["id"]: member["name"] for member in members}
-    # 重排前後的負載率與指標（只看未完成任務與剩餘可用工時）
-    before_metrics = _metrics(_unfinished(tasks), remaining_capacities)
-    after_metrics = _metrics(_unfinished(after_tasks), remaining_capacities)
-
-    # 換了人卻沒有比較平均，就不建議調整（spec 第 6 節第 1 項）
-    if changes and not _is_better(changes, before_metrics, after_metrics):
-        changes = []
-    caption = f"以 {today} 到 {deadline} 的可用工時重算，只調整未完成且未鎖定的任務。"
-    if changes:
-        st.caption(caption + "這是建議，按「採用」才會寫入。")
-        _render_change_table(changes, suggestion, name_by_id)
-    else:
-        st.caption(caption)
-        st.success("目前的分配已經夠平均，重排也不會更好，不需要調整。")
-
-    _render_metrics_compare(members, before_metrics, after_metrics, name_by_id)
-
-    if changes:
-        st.button("採用", type="primary", on_click=_adopt, args=(suggestion,))
-        _render_ai_explanation(tasks, after_tasks, before_metrics, after_metrics)
+        suggestion = reassign_unfinished(tasks, filled_members, project["start"], today, project["deadline"])
+        if suggestion:
+            _render_suggestion(tasks, members, remaining, suggestion)
+        else:
+            _render_no_suggestion(tasks, members, remaining)
 
 
 # ---------- 以下是本檔內部用的小函式 ----------
 
-def _remaining_period(project):
-    """（內部用）算出重排用的期間：今天（專題還沒開始時用起始日）到截止日。
-    輸入：project 專題 dict
-    輸出：(起點日期 str, 截止日 str)；已過截止日時回傳 (None, None)
-    """
-    start = date.fromisoformat(project["start"])
-    deadline = date.fromisoformat(project["deadline"])
-    today = max(date.today(), start)
-    if today > deadline:
-        return None, None
-    return today.isoformat(), deadline.isoformat()
-
-
-def _render_behind_check(unfinished, remaining_capacities):
-    """（內部用）落後判定：剩餘任務工時 ÷ 剩餘可用工時 > 1 就是落後（spec 第 6 節）。
-    輸入：unfinished 未完成任務 list；remaining_capacities 剩餘可用工時 dict
-    輸出：無
-    """
-    remaining_hours = sum(task["est_hours"] for task in unfinished)
-    remaining_capacity = sum(remaining_capacities.values())
-    if remaining_capacity == 0:
-        st.warning(f"剩餘任務 {remaining_hours:g} 小時，但剩下的期間沒有人有可用工時。")
-        return
-    ratio = remaining_hours / remaining_capacity
-    text = (
-        f"剩餘任務工時 ÷ 剩餘可用工時 = {remaining_hours:g} ÷ {remaining_capacity:.1f} = {ratio:.2f}"
-    )
-    if ratio > 1:
-        st.warning("進度落後：" + text + "，剩下的時間不夠做完全部任務。")
-    else:
-        st.info("進度正常：" + text)
-
-
-def _apply_suggestion(tasks, suggestion):
-    """（內部用）把建議的負責人套到任務上，回傳新的 list，不改動原資料。
-    輸入：tasks 任務 list；suggestion 建議 dict（任務 id → 組員 id）
-    輸出：新的任務 list
-    """
-    new_tasks = []
+def _remaining_work(tasks):
+    """（內部用）每人未完成任務（進行中＋未開始）的工時 r_i；待估任務不計。"""
+    work = {}
     for task in tasks:
-        new_task = dict(task)
+        if task.get("assignee") and task.get("status") != "done" and task.get("est_hours") is not None:
+            work[task["assignee"]] = work.get(task["assignee"], 0) + task["est_hours"]
+    return work
+
+
+def _render_behind_check(tasks, remaining):
+    """（內部用）落後判定（spec 4.7）：剩下的任務工時（含未指派）÷ 大家剩下的時間 > 1。"""
+    left = sum(
+        task["est_hours"] for task in tasks
+        if task.get("status") != "done" and task.get("est_hours") is not None
+    )
+    capacity = sum(remaining.values())
+    if left > capacity:
+        st.warning(
+            f"進度落後：剩下的任務共 {left:g} 小時，大家剩下的時間約 {capacity:.1f} 小時，"
+            f"還差 {left - capacity:.1f} 小時：延後截止日、刪減任務或請大家增加時間。"
+        )
+    else:
+        st.info(f"進度正常：剩下的任務共 {left:g} 小時，大家剩下的時間約 {capacity:.1f} 小時。")
+
+
+def _render_member_table(tasks, members, remaining):
+    """（內部用）每人剩下的工作、剩下的時間、夠不夠，以及整個專題的總負擔（spec 4.7）；依名單順序。"""
+    work = _remaining_work(tasks)
+    burden = calc_total_burden(tasks)
+    capacities = st.session_state["capacities"]
+    rows = []
+    for member in members:
+        member_id = member["id"]
+        left = work.get(member_id, 0)
+        if not member.get("active", True) and left == 0:
+            continue
+        time_left = remaining.get(member_id, 0)
+        if member_id in burden and capacities.get(member_id, 0) > 0:
+            burden_text = f"{burden[member_id]:g} 小時（{burden[member_id] / capacities[member_id]:.2f}）"
+        else:
+            burden_text = "—"
+        row = {
+            "組員": member["name"],
+            "剩下的任務": f"{left:g} 小時",
+            "剩下的時間": f"{time_left:.1f} 小時",
+            "夠不夠": "做不完" if left > time_left else "夠",
+        }
+        # 總負擔由 C 的 calc_total_burden 計算；還沒有結果時不顯示這一欄
+        if burden:
+            row["整個專題的總負擔（總負擔率）"] = burden_text
+        rows.append(row)
+    st.dataframe(pd.DataFrame(rows), hide_index=True)
+    if burden:
+        st.caption("總負擔＝已完成任務的實際工時（沒填用估計）＋未完成任務的估計工時；前面多做的人，後面就少分。")
+
+
+def _render_bias_warning(tasks, members, remaining):
+    """（內部用）低估提醒（spec 4.7）：組員過去已完成的任務平均多花時間時，
+    把他剩下的工時乘上這個比例再比一次；照估計做得完、照過去經驗做不完時提醒。只提醒，不改任何數字。"""
+    bias = estimate_bias(tasks)
+    work = _remaining_work(tasks)
+    for member in members:
+        member_id = member["id"]
+        ratio = bias.get(member_id)
+        left = work.get(member_id, 0)
+        if ratio is None or ratio <= 1 or left == 0:
+            continue
+        expected = left * ratio
+        time_left = remaining.get(member_id, 0)
+        if left <= time_left < expected:
+            st.warning(
+                f"{member['name']}過去完成的任務平均多花 {round((ratio - 1) * 100)}%，"
+                f"照這個經驗，剩下的任務約需 {expected:.1f} 小時，超過他剩下的 {time_left:.1f} 小時，"
+                "可能做不完。可以先問問他目前的進度，或把工時改成實際需要的時間。"
+            )
+
+
+def _apply(tasks, suggestion):
+    """（內部用）把建議的負責人套到任務上，回傳新的 list，不改動原資料。"""
+    return [{**task, "assignee": suggestion[task["id"]]} if task["id"] in suggestion else dict(task)
+            for task in tasks]
+
+
+def _render_suggestion(tasks, members, remaining, suggestion):
+    """（內部用）列出最少變動重排要移動的任務、前後比較、「採用」與「AI 說明原因」。"""
+    name_by_id = {member["id"]: member["name"] for member in members}
+    after_tasks = _apply(tasks, suggestion)
+    st.markdown(f"**建議調整 {len(suggestion)} 個任務**（只動未開始、未固定的任務；進行中的不換人）")
+    rows = []
+    for task in tasks:
         if task["id"] in suggestion:
-            new_task["assignee"] = suggestion[task["id"]]
-        new_tasks.append(new_task)
-    return new_tasks
+            rows.append({
+                "任務": task["title"],
+                "工時": f"{task['est_hours']:g} 小時",
+                "目前": name_by_id.get(task.get("assignee"), "未指派"),
+                "建議": name_by_id.get(suggestion[task["id"]], ""),
+            })
+    st.dataframe(pd.DataFrame(rows), hide_index=True)
+
+    before_work, after_work = _remaining_work(tasks), _remaining_work(after_tasks)
+    compare = []
+    for member in members:
+        member_id = member["id"]
+        if member_id not in before_work and member_id not in after_work:
+            continue
+        compare.append({
+            "組員": member["name"],
+            "剩下的任務（前 → 後）": f"{before_work.get(member_id, 0):g} → {after_work.get(member_id, 0):g} 小時",
+            "剩下的時間": f"{remaining.get(member_id, 0):.1f} 小時",
+        })
+    st.dataframe(pd.DataFrame(compare), hide_index=True)
+
+    adopt_column, explain_column, _ = st.columns([1, 1, 3])
+    adopt_column.button("採用", type="primary", on_click=_adopt, args=(suggestion,), width="stretch")
+    _render_ai_explanation(explain_column, tasks, after_tasks, remaining)
 
 
-def _unfinished(tasks):
-    """（內部用）只留下未完成的任務。
-    輸入：tasks 任務 list
-    輸出：未完成任務 list
-    """
-    return [task for task in tasks if task.get("status") != "done"]
+def _render_no_suggestion(tasks, members, remaining):
+    """（內部用）沒有建議時：每個人都夠就說不用調整；有人做不完就說明原因與下一步（spec 4.7）。"""
+    work = _remaining_work(tasks)
+    name_by_id = {member["id"]: member["name"] for member in members}
+    short = [member_id for member_id, left in work.items() if left > remaining.get(member_id, 0)]
+    unassigned = [task for task in tasks if not task.get("assignee") and task.get("status") != "done"]
+    if not short and not unassigned:
+        st.success("每個人剩下的時間都夠做完自己的任務，不需要調整。")
+        return
+    if short:
+        names = "、".join(name_by_id.get(member_id, member_id) for member_id in short)
+        st.warning(
+            f"{names}剩下的時間做不完自己的任務，但其他人也沒有足夠的時間可以接手。"
+            "可以：延後截止日、刪減任務、請大家增加時間，或到「任務」分頁把大任務拆給多人。"
+        )
+    if unassigned:
+        st.warning(f"還有 {len(unassigned)} 個未指派的任務沒有人有時間接手（或還沒有工時）。")
 
 
-def _metrics(tasks, capacities):
-    """（內部用）用 C 的函式算負載率與公平指標。
-    輸入：tasks 任務 list；capacities 可用工時 dict
-    輸出：指標 dict
-    """
-    rates = calc_load_rates(tasks, capacities)
+def _adopt(suggestion):
+    """（內部用，按鈕回呼）採用建議：只改負責人，透過 update_tasks 寫回，可以復原（spec 4.7）。"""
+    update_tasks(_apply(st.session_state["tasks"], suggestion), undo_label="採用重排")
+    st.session_state["reassign_adopted"] = True
+    st.session_state.pop("reassign_explanation", None)
+
+
+def _metrics(tasks, remaining):
+    """（內部用）用剩下的工作與剩下的時間算指標，給 AI 說明原因引用（AI 只能引用這些數字）。"""
+    unfinished = [task for task in tasks if task.get("status") != "done" and task.get("est_hours") is not None]
+    rates = calc_load_rates(unfinished, remaining)
     return {
         "rates": rates,
         "max_min_ratio": max_min_ratio(rates),
@@ -141,85 +208,19 @@ def _metrics(tasks, capacities):
     }
 
 
-def _is_better(changes, before, after):
-    """（內部用）判斷重排是否值得採用：有原本未指派的任務被指派、超載人數減少，
-    或標準差（取到小數 2 位，和畫面一致）變小，三者之一成立就算。
-    輸入：changes 會變動的任務 list；before、after 指標 dict
-    輸出：bool
-    """
-    if any(task.get("assignee") is None for task in changes):
-        return True
-    if len(after["overload"]) < len(before["overload"]):
-        return True
-    return round(after["std_dev"], 2) < round(before["std_dev"], 2)
-
-
-def _render_change_table(changes, suggestion, name_by_id):
-    """（內部用）列出要換負責人的任務。
-    輸入：changes 會變動的任務 list；suggestion 建議 dict；name_by_id 組員 id → 姓名
-    輸出：無
-    """
-    rows = []
-    for task in changes:
-        rows.append({
-            "任務": task["title"],
-            "工時": task["est_hours"],
-            "目前負責人": name_by_id.get(task.get("assignee"), "（未指派）"),
-            "建議負責人": name_by_id.get(suggestion[task["id"]], ""),
-        })
-    st.dataframe(pd.DataFrame(rows), hide_index=True)
-
-
-def _render_metrics_compare(members, before, after, name_by_id):
-    """（內部用）重排前後的負載率與指標並排；依組員名單順序，不排名（spec 4.4）。
-    輸入：members 組員 list；before、after 指標 dict；name_by_id 組員 id → 姓名
-    輸出：無
-    """
-    rows = []
-    for member in members:
-        member_id = member["id"]
-        if member_id not in before["rates"]:
-            rows.append({"組員": member["name"], "重排前負載率": "未參與分配", "重排後負載率": "未參與分配"})
-            continue
-        rows.append({
-            "組員": member["name"],
-            "重排前負載率": f"{before['rates'][member_id]:.2f}",
-            "重排後負載率": f"{after['rates'][member_id]:.2f}",
-        })
-    st.dataframe(pd.DataFrame(rows), hide_index=True)
-
-    before_column, after_column = st.columns(2)
-    for column, title, metrics in [(before_column, "重排前", before), (after_column, "重排後", after)]:
-        ratio = metrics["max_min_ratio"]
-        overload_names = [name_by_id[member_id] for member_id in metrics["overload"]]
-        column.markdown(f"**{title}**")
-        column.write(f"最大最小比：{'—' if ratio is None else f'{ratio:.2f}'}")
-        column.write(f"標準差：{metrics['std_dev']:.2f}　Gini：{metrics['gini']:.2f}")
-        column.write("超過可用時間：" + ("、".join(overload_names) if overload_names else "沒有"))
-
-
-def _adopt(suggestion):
-    """（內部用，按鈕回呼）採用建議：只改 assignee，透過 update_tasks 寫回（spec 15.2）。
-    輸入：suggestion 建議 dict（任務 id → 組員 id）
-    輸出：無
-    """
-    update_tasks(_apply_suggestion(st.session_state["tasks"], suggestion))
-    st.session_state["reassign_adopted"] = True
-
-
-def _render_ai_explanation(tasks, after_tasks, before_metrics, after_metrics):
-    """（內部用）「AI 說明原因」按鈕：請 AI 用白話說明這次重排（spec 第 6 節第 4 項）。
-    輸入：tasks、after_tasks 重排前後的任務 list；before_metrics、after_metrics 指標 dict
-    輸出：無
-    """
+def _render_ai_explanation(column, tasks, after_tasks, remaining):
+    """（內部用）「AI 說明原因」：處理中停用按鈕，避免連按送出兩次（spec 3.1）。"""
     ai_enabled = st.session_state["settings"].get("ai_enabled", False)
-    if not st.button("AI 說明原因", disabled=not ai_enabled):
-        return
-    before = {task["id"]: task.get("assignee") for task in tasks}
-    after = {task["id"]: task.get("assignee") for task in after_tasks}
-    metrics = {"before": before_metrics, "after": after_metrics}
-    explanation = explain_reassign_with_ai(before, after, metrics)
-    if explanation:
-        st.write(explanation)
-    else:
-        st.warning("AI 暫時無法說明，請直接參考上方的前後指標。")
+    running = st.session_state.get("reassign_ai_running", False)
+    column.button("AI 說明原因", disabled=not ai_enabled or running, width="stretch",
+                  on_click=lambda: st.session_state.update({"reassign_ai_running": True}))
+    if running:
+        before = {task["id"]: task.get("assignee") for task in tasks}
+        after = {task["id"]: task.get("assignee") for task in after_tasks}
+        metrics = {"before": _metrics(tasks, remaining), "after": _metrics(after_tasks, remaining)}
+        with st.spinner("AI 處理中…"):
+            explanation = explain_reassign_with_ai(before, after, metrics)
+        st.session_state["reassign_ai_running"] = False
+        st.session_state["reassign_explanation"] = explanation or "AI 暫時無法說明，請直接參考上方的前後比較。"
+    if st.session_state.get("reassign_explanation"):
+        st.info(st.session_state["reassign_explanation"])
