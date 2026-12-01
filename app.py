@@ -1,14 +1,19 @@
 # 主程式：初始化、側欄、分頁、告知彈窗、自動存檔（負責：A）
 # 規格：docs/spec.md 第 16 節，函式名稱、參數與回傳型別須完全一致。
+import copy
 from datetime import date, timedelta
 from pathlib import Path
 
 import streamlit as st
 
-from logic.members import next_member_id, remove_member
+from logic.capacity import calc_capacity, effective_hours
+from logic.export import build_backup, format_week, is_in_progress, normalize_data, parse_backup
+from logic.members import next_member_id, parse_member_names, remove_member
+from logic.planner import assign_tasks
 from logic.storage import load_json, save_json
 from ui.assign import render_assign_section
 from ui.availability import render_availability_tab
+from ui.guide import open_guide, render_guide
 from ui.metrics import render_metrics_section
 from ui.reassign import render_reassign_section
 from ui.state import refresh_capacities, update_tasks
@@ -21,58 +26,74 @@ DEMO_DIR = DATA_DIR / "demo"
 # 15.2 的共用 key；其他 key 都是各畫面自用的暫存 key
 SHARED_KEYS = ["project", "members", "tasks", "tasks_version", "undo", "capacities", "settings"]
 
-# 彈窗裡寫的 AI 服務名稱（spec 5.5 選定的服務）
-AI_SERVICE_NAME = "Google Gemini API"
+# 告知彈窗的版本：內容改變時加 1，已同意過的人會再看到一次（spec 5.6）
+NOTICE_VERSION = 2
 
-# 新專題預設的專題期間：從今天起 4 週
-DEFAULT_PROJECT_WEEKS = 4
+# 彈窗裡寫的 AI 服務名稱（spec 5.5 選定的服務）
+AI_SERVICE_NAME = "Google Gemini"
+
+# 自動存檔的四個檔案：session_state 的 key → (檔名, 存檔時外層的 key；None 代表整個 dict)
+DATA_FILES = {
+    "project": ("project.json", None),
+    "members": ("members.json", "members"),
+    "tasks": ("tasks.json", "tasks"),
+    "settings": ("settings.json", None),
+}
+
+DEFAULT_SETTINGS = {"notice_accepted": False, "notice_version": 0, "ai_enabled": False, "tutorial_seen": False}
 
 
 def init_state():
-    """初始化 session_state：沒有該 key 時才從 data/ 載入，避免蓋掉畫面上的修改。
+    """初始化 session_state：第一次執行時從 data/ 讀資料並補齊欄位（spec 14、15.2）。
     輸入：無
     輸出：無
     """
     if "project" not in st.session_state:
-        st.session_state["project"] = _load_project(DATA_DIR / "project.json")
-    if "members" not in st.session_state:
-        st.session_state["members"] = load_json(str(DATA_DIR / "members.json"), {"members": []})["members"]
-    if "tasks" not in st.session_state:
-        st.session_state["tasks"] = load_json(str(DATA_DIR / "tasks.json"), {"tasks": []})["tasks"]
+        raw = {}
+        for key, (file_name, wrapper) in DATA_FILES.items():
+            default = {wrapper: []} if wrapper else {}
+            raw[key] = load_json(str(DATA_DIR / file_name), default)
+        project, members, tasks = normalize_data(
+            raw["project"], raw["members"].get("members", []), raw["tasks"].get("tasks", [])
+        )
+        st.session_state["project"] = project
+        st.session_state["members"] = members
+        st.session_state["tasks"] = tasks
+        st.session_state["settings"] = _normalize_settings(raw["settings"])
+        # 記下讀到的內容與檔案修改時間，存檔時用來判斷「有沒有變動」與「有沒有被別處改過」
+        st.session_state["app_saved"] = copy.deepcopy(raw)
+        st.session_state["app_mtimes"] = {key: _file_mtime(key) for key in DATA_FILES}
     if "tasks_version" not in st.session_state:
         st.session_state["tasks_version"] = 0
     if "undo" not in st.session_state:
         st.session_state["undo"] = None
     if "capacities" not in st.session_state:
         st.session_state["capacities"] = {}
-    if "settings" not in st.session_state:
-        default_settings = {"notice_accepted": False, "ai_enabled": False}
-        loaded_settings = load_json(str(DATA_DIR / "settings.json"), default_settings)
-        # 舊檔案少了欄位時，用預設值補齊
-        st.session_state["settings"] = {**default_settings, **loaded_settings}
 
 
 def show_notice():
-    """顯示資料使用告知彈窗（spec 5.6），按下選項時立即寫入 data/settings.json。
+    """顯示資料使用告知彈窗（spec 5.6）：第一次使用，或告知內容更新後再顯示一次。
     輸入：無
     輸出：無
     """
     settings = st.session_state["settings"]
-    first_time = not settings.get("notice_accepted", False)
-    # 側欄按「資料使用說明」時設成 True，選完才清掉；
-    # 彈窗的按鈕要在下一次重跑時還有呼叫彈窗，按下去才會生效
+    must_choose = (
+        not settings.get("notice_accepted", False)
+        or settings.get("notice_version", 0) < NOTICE_VERSION
+    )
+    # 側欄按「資料使用說明」時設成 True，選完才清掉
     reopened = st.session_state.get("app_show_notice", False)
-    if not first_time and not reopened:
+    if not must_choose and not reopened:
         return
 
     _notice_dialog()
-    if first_time:
-        # 第一次使用：還沒選擇前不顯示主畫面（spec 5.6）
+    if must_choose:
+        # 還沒選擇前不顯示主畫面（spec 5.6）
         st.stop()
 
 
 def render_sidebar():
-    """畫出側欄：專題資訊、組員名單、載入 Demo、資料使用說明。
+    """畫出側欄：專題期間、組員名單、資料備份、新專題、試用範例、說明按鈕（spec 3.1）。
     輸入：無
     輸出：無
     """
@@ -81,53 +102,69 @@ def render_sidebar():
     st.sidebar.divider()
     _render_member_list()
     st.sidebar.divider()
-    _render_demo_and_notice_buttons()
+    _render_data_tools()
+    st.sidebar.divider()
+    help_column, notice_column = st.sidebar.columns(2)
+    help_column.button("使用教學", on_click=open_guide, width="stretch")
+    notice_column.button(
+        "資料使用說明",
+        on_click=lambda: st.session_state.update({"app_show_notice": True}),
+        width="stretch",
+    )
 
 
 def save_all():
-    """把 project、members、tasks、settings 寫回 data/（自動存檔）。
+    """自動存檔：只把和上次讀寫時不同的資料寫回 data/（spec 15.2）。
+    檔案在這次讀取後被別處（例如另一個分頁）改過時不寫入，改為提示重新整理。
     輸入：無
     輸出：無
     """
-    save_json(str(DATA_DIR / "project.json"), st.session_state["project"])
-    save_json(str(DATA_DIR / "members.json"), {"members": st.session_state["members"]})
-    save_json(str(DATA_DIR / "tasks.json"), {"tasks": st.session_state["tasks"]})
-    save_json(str(DATA_DIR / "settings.json"), st.session_state["settings"])
+    saved = st.session_state.setdefault("app_saved", {})
+    mtimes = st.session_state.setdefault("app_mtimes", {})
+    conflict = False
+    for key, (file_name, wrapper) in DATA_FILES.items():
+        data = {wrapper: st.session_state[key]} if wrapper else st.session_state[key]
+        if saved.get(key) == data:
+            continue
+        # 有記錄修改時間時才檢查；載入範例、還原備份等動作會清掉紀錄，直接覆寫
+        if key in mtimes and _file_mtime(key) != mtimes[key]:
+            conflict = True
+            continue
+        save_json(str(DATA_DIR / file_name), data)
+        saved[key] = copy.deepcopy(data)
+        mtimes[key] = _file_mtime(key)
+    if conflict:
+        st.error("資料在其他分頁被修改過，這次的修改沒有存檔。請重新整理頁面，讀入最新的資料。")
 
 
 # ---------- 以下是 app.py 內部用的小函式 ----------
 
-def _load_project(path):
-    """（內部用）讀取專題資料，缺的欄位補上預設值。
-    輸入：path 檔案路徑
-    輸出：專題 dict；起始日預設今天，截止日預設 4 週後
-    """
-    today = date.today()
-    default_project = {
-        "name": "",
-        "description": "",
-        "project_type": "",
-        "member_level": "",
-        "start": today.isoformat(),
-        "deadline": (today + timedelta(weeks=DEFAULT_PROJECT_WEEKS)).isoformat(),
-    }
-    project = {**default_project, **load_json(str(path), default_project)}
-    # 日期壞掉或空白時，改用預設值，避免後面計算可用工時時出錯
-    for field in ["start", "deadline"]:
-        if _parse_date(project[field]) is None:
-            project[field] = default_project[field]
-    return project
+def _normalize_settings(loaded):
+    """（內部用）補齊 settings 的欄位；舊檔沒有 notice_version 時視為 1（spec 14）。"""
+    settings = {**DEFAULT_SETTINGS, **loaded}
+    if loaded.get("notice_accepted") and "notice_version" not in loaded:
+        settings["notice_version"] = 1
+    return settings
+
+
+def _file_mtime(key):
+    """（內部用）資料檔的修改時間；檔案不存在時回傳 None。"""
+    path = DATA_DIR / DATA_FILES[key][0]
+    return path.stat().st_mtime_ns if path.exists() else None
 
 
 def _parse_date(text):
-    """（內部用）把 "YYYY-MM-DD" 轉成 date。
-    輸入：text 日期 str
-    輸出：date；格式不對時回傳 None
-    """
+    """（內部用）把 "YYYY-MM-DD" 轉成 date；格式不對時回傳 None。"""
     try:
         return date.fromisoformat(text)
     except (TypeError, ValueError):
         return None
+
+
+def _short_date(text):
+    """（內部用）"2026-12-01" → "12/1"。"""
+    day = date.fromisoformat(text)
+    return f"{day.month}/{day.day}"
 
 
 # dismissible=False：不顯示關閉鈕，一定要選一個選項（需要 Streamlit 1.48 以上）
@@ -135,41 +172,51 @@ def _parse_date(text):
 def _notice_dialog():
     """（內部用）資料使用告知彈窗的內容（spec 5.6）。
     輸入：無
-    輸出：無；按下選項時寫入 settings 並存檔
+    輸出：無；按下選項時寫入 settings
     """
     st.markdown(
         "- 專題描述、任務、組員名稱與可用時間，每次修改後自動存在這台電腦的 data/ 資料夾，不會上傳。\n"
-        "- 使用 AI 功能時，會把專題描述、截止日、組員人數、專題類型與組員程度（有填才送）"
-        f"與可用時間描述句送到 {AI_SERVICE_NAME}；組員姓名不會送出。\n"
-        "- Google 可能使用送出的內容改進其產品，請勿輸入個人資料。\n"
+        "- 使用 AI 功能時，會把專題描述、上傳的檔案與圖片、任務、組員姓名與擅長項目、"
+        f"截止日與可用時間描述句送到 {AI_SERVICE_NAME} API。\n"
+        "- Google 可能使用送出的內容改進其產品；圖片與檔案會原樣送出，請先裁掉不想送出的內容。\n"
         "- 可用時間只用於計算工時，不顯示原因，也不做個人排名。\n"
-        "- 刪除 data/ 資料夾即可清除全部資料。"
+        "- 可以隨時下載備份；刪除 data/ 資料夾或按「新專題」即可清除全部資料。"
     )
     agree_column, manual_column = st.columns(2)
-    if agree_column.button("同意並開始", type="primary", use_container_width=True):
+    if agree_column.button("同意並開始", type="primary", width="stretch"):
         _save_notice_choice(ai_enabled=True)
-    if manual_column.button("不使用 AI，只用手動輸入", use_container_width=True):
+    if manual_column.button("不使用 AI，只用手動輸入", width="stretch"):
         _save_notice_choice(ai_enabled=False)
 
 
 def _save_notice_choice(ai_enabled):
-    """（內部用）記下告知彈窗的選擇，立即寫入 data/settings.json 並關閉彈窗。
+    """（內部用）記下告知彈窗的選擇並關閉彈窗；本次執行最後由 save_all 寫入。
     輸入：ai_enabled 是否啟用 AI bool
     輸出：無
     """
-    st.session_state["settings"] = {"notice_accepted": True, "ai_enabled": ai_enabled}
+    st.session_state["settings"] = {
+        **st.session_state["settings"],
+        "notice_accepted": True,
+        "notice_version": NOTICE_VERSION,
+        "ai_enabled": ai_enabled,
+    }
     st.session_state["app_show_notice"] = False
-    save_json(str(DATA_DIR / "settings.json"), st.session_state["settings"])
     st.rerun()
 
 
 def _render_project_info():
-    """（內部用）側欄的專題名稱、起始日與截止日；起始日不可晚於截止日。
+    """（內部用）側欄頂端的專題期間與週次，以及專題名稱、起始日、截止日的設定。
     輸入：無
     輸出：無；合法時寫回 project
     """
     project = st.session_state["project"]
-    # 元件的 key 第一次出現時才從 project 帶入，之後由元件自己保存畫面上的值
+    week_text = format_week(project["start"], project["deadline"], date.today().isoformat())
+    st.sidebar.markdown(
+        f"**{project['name'] or '（未命名專題）'}**  \n"
+        f"專題期間 {_short_date(project['start'])}–{_short_date(project['deadline'])}（{week_text}）"
+    )
+
+    # 元件的 key 第一次出現時才從 project 帶入，之後由元件自己保存畫面上的值（spec 15.5）
     if "app_project_name" not in st.session_state:
         st.session_state["app_project_name"] = project["name"]
     if "app_start" not in st.session_state:
@@ -177,10 +224,10 @@ def _render_project_info():
     if "app_deadline" not in st.session_state:
         st.session_state["app_deadline"] = _parse_date(project["deadline"])
 
-    st.sidebar.subheader("專題資訊")
-    name = st.sidebar.text_input("專題名稱", key="app_project_name")
-    start = st.sidebar.date_input("起始日", key="app_start")
-    deadline = st.sidebar.date_input("截止日", key="app_deadline")
+    with st.sidebar.expander("修改專題名稱與期間"):
+        name = st.text_input("專題名稱", key="app_project_name")
+        start = st.date_input("起始日", key="app_start")
+        deadline = st.date_input("截止日", key="app_deadline")
 
     new_project = dict(project)
     new_project["name"] = name.strip()
@@ -197,127 +244,290 @@ def _render_project_info():
 
 
 def _render_member_list():
-    """（內部用）側欄的組員名單：新增與刪除組員。
+    """（內部用）側欄的組員名單：改名、刪除或不再參與、恢復參與、新增（可一次貼上多人）。
     輸入：無
     輸出：無
     """
     st.sidebar.subheader("組員")
     members = st.session_state["members"]
+    tasks = st.session_state["tasks"]
     if not members:
         st.sidebar.caption("目前沒有組員，請在下方新增。")
 
     for member in members:
-        name_column, delete_column = st.sidebar.columns([3, 2], vertical_alignment="center")
-        name_column.write(member["name"])
-        delete_column.button(
-            "刪除",
-            key="app_delete_" + member["id"],
-            on_click=_delete_member,
-            args=(member["id"],),
-        )
+        member_id = member["id"]
+        name_column, edit_column = st.sidebar.columns([3, 2], vertical_alignment="center")
+        if member.get("active", True):
+            name_column.write(member["name"])
+        else:
+            name_column.markdown(f"{member['name']} :gray[（不再參與）]")
+
+        with edit_column.popover("編輯", width="stretch"):
+            rename_key = "app_rename_" + member_id
+            if rename_key not in st.session_state:
+                st.session_state[rename_key] = member["name"]
+            st.text_input("姓名", key=rename_key)
+            st.button("儲存姓名", key="app_rename_save_" + member_id, on_click=_rename_member, args=(member_id,))
+            st.divider()
+            if not member.get("active", True):
+                st.button("恢復參與", key="app_restore_member_" + member_id,
+                          on_click=_set_member_active, args=(member_id, True))
+                continue
+            # 先說清楚會改哪些東西，再讓使用者按（設計原則 4）
+            unfinished = [t for t in tasks if t.get("assignee") == member_id and t.get("status") != "done"]
+            has_done = any(t.get("assignee") == member_id and t.get("status") == "done" for t in tasks)
+            effects = []
+            if unfinished:
+                effects.append(f"他負責的 {len(unfinished)} 個未完成任務會改為未指派")
+            if has_done:
+                effects.append("他有已完成的任務，會改為「不再參與」並保留完成紀錄")
+                label = "改為不再參與"
+            else:
+                effects.append("會從名單移除")
+                label = "刪除"
+            st.caption("；".join(effects) + "。")
+            st.button(label, key="app_delete_" + member_id, on_click=_delete_member, args=(member_id,))
 
     # 用 form 讓「新增」後自動清空輸入框
+    project = st.session_state["project"]
+    started = date.today().isoformat() > project["start"]
     with st.sidebar.form("app_add_member_form", clear_on_submit=True):
-        new_name = st.text_input("新組員姓名")
+        names_text = st.text_area("新增組員（可一次貼上多人，用逗號、頓號或換行分隔）", height=68)
+        joined = None
+        if started:
+            # 專題開始後才加入的人，可用工時從加入那天算起（spec 4.2）
+            joined = st.date_input("從哪天開始參與", value=date.today())
         submitted = st.form_submit_button("新增")
     if submitted:
-        _add_member(new_name)
+        _add_members(names_text, joined)
 
 
-def _add_member(name):
-    """（內部用）新增組員；姓名不可空白也不可重複。
-    輸入：name 姓名 str
-    輸出：無；不合法時在側欄顯示錯誤
+def _add_members(text, joined):
+    """（內部用）新增組員：每週時數留空（和大家一樣），擅長項目之後在分頁 2 填。
+    輸入：text 貼上的姓名 str；joined 加入日期 date 或 None
+    輸出：無；沒有可新增的姓名時在側欄提示
     """
-    name = name.strip()
     members = st.session_state["members"]
-    if not name:
-        st.sidebar.error("姓名不可空白")
-        return
-    if name in [member["name"] for member in members]:
-        st.sidebar.error("已經有同名的組員")
+    names = parse_member_names(text, [member["name"] for member in members])
+    if not names:
+        st.sidebar.warning("沒有可新增的姓名（空白或已經在名單裡）")
         return
 
-    new_member = {
-        "id": next_member_id(members),
-        "name": name,
-        "weekly_hours": 0,
-        "unavailable_dates": [],
-    }
-    st.session_state["members"] = members + [new_member]
+    project = st.session_state["project"]
+    joined_text = None
+    if joined is not None and joined.isoformat() > project["start"]:
+        joined_text = joined.isoformat()
+    new_members = list(members)
+    for name in names:
+        new_members.append({
+            "id": next_member_id(new_members),
+            "name": name,
+            "weekly_hours": None,
+            "unavailable_dates": [],
+            "active": True,
+            "skills": [],
+            "joined": joined_text,
+        })
+    st.session_state["members"] = new_members
+    st.toast("已新增：" + "、".join(names))
     st.rerun()
 
 
-def _delete_member(member_id):
-    """（內部用，按鈕回呼）刪除組員，並清除他的指派、鎖定與偏好（案例 14）。
+def _rename_member(member_id):
+    """（內部用，按鈕回呼）改名；姓名不可空白也不可和別人重複。
     輸入：member_id 組員 id str
     輸出：無
     """
-    new_members, new_tasks = remove_member(
-        st.session_state["members"], st.session_state["tasks"], member_id
-    )
+    new_name = st.session_state["app_rename_" + member_id].strip()
+    members = st.session_state["members"]
+    other_names = [member["name"] for member in members if member["id"] != member_id]
+    if not new_name or new_name in other_names:
+        st.toast("姓名不可空白，也不可和其他組員重複")
+        return
+    st.session_state["members"] = [
+        {**member, "name": new_name} if member["id"] == member_id else member for member in members
+    ]
+    st.toast(f"已改名為{new_name}")
+
+
+def _delete_member(member_id):
+    """（內部用，按鈕回呼）刪除組員；做過任務的人改為不再參與（案例 14）。
+    輸入：member_id 組員 id str
+    輸出：無
+    """
+    name = next(member["name"] for member in st.session_state["members"] if member["id"] == member_id)
+    new_members, new_tasks = remove_member(st.session_state["members"], st.session_state["tasks"], member_id)
     st.session_state["members"] = new_members
-    update_tasks(new_tasks)
-    # 可用工時也拿掉他，指標不會再出現這個人
-    capacities = dict(st.session_state["capacities"])
-    capacities.pop(member_id, None)
-    st.session_state["capacities"] = capacities
+    if new_tasks != st.session_state["tasks"]:
+        update_tasks(new_tasks)
+    st.session_state.pop("app_rename_" + member_id, None)
+    kept = any(member["id"] == member_id for member in new_members)
+    st.toast(f"已將{name}改為不再參與" if kept else f"已刪除{name}")
 
 
-def _render_demo_and_notice_buttons():
-    """（內部用）側欄的「載入 Demo 資料」（先確認）與「資料使用說明」按鈕。
+def _set_member_active(member_id, active):
+    """（內部用，按鈕回呼）恢復參與。
+    輸入：member_id 組員 id str；active bool
+    輸出：無
+    """
+    st.session_state["members"] = [
+        {**member, "active": active} if member["id"] == member_id else member
+        for member in st.session_state["members"]
+    ]
+
+
+def _render_data_tools():
+    """（內部用）側欄的資料備份（下載、還原）、新專題與試用範例（spec 3.1）。
     輸入：無
     輸出：無
     """
-    if st.session_state.get("app_confirm_demo", False):
-        st.sidebar.warning("載入 Demo 資料會覆蓋目前的專題、組員與任務，確定嗎？")
-        confirm_column, cancel_column = st.sidebar.columns(2)
-        confirm_column.button("確定載入", on_click=_load_demo, type="primary")
-        cancel_column.button("取消", on_click=_cancel_demo)
-    else:
-        st.sidebar.button(
-            "載入 Demo 資料",
-            on_click=lambda: st.session_state.update({"app_confirm_demo": True}),
-        )
-
-    st.sidebar.button(
-        "資料使用說明",
-        on_click=lambda: st.session_state.update({"app_show_notice": True}),
+    backup_text = build_backup(
+        st.session_state["project"], st.session_state["members"], st.session_state["tasks"]
     )
+    backup_name = f"FairSplit備份_{date.today().isoformat()}.json"
+
+    with st.sidebar.expander("資料備份"):
+        st.download_button("下載備份", data=backup_text, file_name=backup_name,
+                           mime="application/json", width="stretch")
+        st.file_uploader("還原備份（會覆蓋目前的資料）", type=["json"], key="app_restore_file")
+        if st.session_state.get("app_restore_file") is not None:
+            st.button("確定還原", type="primary", on_click=_restore_backup, width="stretch")
+        error = st.session_state.pop("app_restore_error", None)
+        if error:
+            st.error(error)
+
+    with st.sidebar.expander("新專題"):
+        st.caption("會清空專題、組員與任務。清空前建議先下載備份。")
+        st.download_button("先下載備份", data=backup_text, file_name=backup_name,
+                           mime="application/json", key="app_new_backup", width="stretch")
+        st.button("確定清空，開始新專題", on_click=_new_project, width="stretch")
+
+    with st.sidebar.expander("試用範例"):
+        st.caption("載入 4 人小組的範例資料（會覆蓋目前的資料），日期會調成從今天開始。")
+        st.button("載入範例：剛開始分工", key="app_demo_start", on_click=_load_demo, args=(0,),
+                  width="stretch")
+        st.button("載入範例：專題進行中（第 2 週）", key="app_demo_progress", on_click=_load_demo, args=(7,),
+                  width="stretch")
 
 
-def _load_demo():
-    """（內部用，按鈕回呼）用 data/demo/ 的專題、組員、任務覆蓋目前資料，不改 settings。
-    輸入：無
-    輸出：無
-    """
-    st.session_state["project"] = _load_project(DEMO_DIR / "project.json")
-    st.session_state["members"] = load_json(str(DEMO_DIR / "members.json"), {"members": []})["members"]
-    st.session_state["capacities"] = {}
-    # 清掉 15.2 以外的暫存 key（各分頁輸入框的值），讓畫面改從新資料讀值
+def _reset_page_keys():
+    """（內部用）換成另一份資料後，清掉 15.2 以外的所有暫存 key 與復原紀錄（spec 15.2）。"""
     for key in list(st.session_state.keys()):
         if key not in SHARED_KEYS:
             del st.session_state[key]
-    update_tasks(load_json(str(DEMO_DIR / "tasks.json"), {"tasks": []})["tasks"])
-    # 換成另一份資料後，舊的「復原上一步」已經沒有意義
     st.session_state["undo"] = None
 
 
-def _cancel_demo():
-    """（內部用，按鈕回呼）取消載入 Demo 資料。
-    輸入：無
+def _replace_data(project, members, tasks):
+    """（內部用）用另一份資料取代目前的專題、組員與任務。"""
+    _reset_page_keys()
+    st.session_state["project"] = project
+    st.session_state["members"] = members
+    update_tasks(tasks)
+    st.session_state["undo"] = None
+
+
+def _restore_backup():
+    """（內部用，按鈕回呼）讀取上傳的備份檔並覆蓋目前資料。"""
+    uploaded = st.session_state.get("app_restore_file")
+    if uploaded is None:
+        return
+    data, error = parse_backup(uploaded.getvalue().decode("utf-8", errors="replace"))
+    if error:
+        st.session_state["app_restore_error"] = error
+        return
+    _replace_data(data["project"], data["members"], data["tasks"])
+    st.toast("已還原備份")
+
+
+def _new_project():
+    """（內部用，按鈕回呼）清空資料，開始新專題，並打開使用教學。"""
+    project, _, _ = normalize_data({}, [], [])
+    _replace_data(project, [], [])
+    open_guide()
+    st.toast("已清空，開始新專題")
+
+
+def _load_demo(days_ago):
+    """（內部用，按鈕回呼）載入 data/demo/ 的範例，日期平移成起始日為 days_ago 天前。
+    days_ago 為 7 時是「專題進行中（第 2 週）」：先用貪心法分配好，並把一個任務設為進行中。
+    輸入：days_ago int
     輸出：無
     """
-    st.session_state["app_confirm_demo"] = False
+    project, members, tasks = normalize_data(
+        load_json(str(DEMO_DIR / "project.json"), {}),
+        load_json(str(DEMO_DIR / "members.json"), {"members": []})["members"],
+        load_json(str(DEMO_DIR / "tasks.json"), {"tasks": []})["tasks"],
+    )
+    # 範例檔的日期是固定的，平移到今天附近，Demo 時才不會一載入就過期（spec 7.1）
+    new_start = date.today() - timedelta(days=days_ago)
+    shift = new_start - date.fromisoformat(project["start"])
+
+    def move(text):
+        return (date.fromisoformat(text) + shift).isoformat() if text else text
+
+    project["start"] = move(project["start"])
+    project["deadline"] = move(project["deadline"])
+    for member in members:
+        member["unavailable_dates"] = [move(day) for day in member["unavailable_dates"]]
+        member["joined"] = move(member["joined"])
+    for task in tasks:
+        task["due_date"] = move(task["due_date"])
+
+    if days_ago > 0:
+        hours = effective_hours(members)
+        capacities = {
+            member["id"]: calc_capacity({**member, "weekly_hours": hours[member["id"]]},
+                                        project["start"], project["deadline"])
+            for member in members
+        }
+        skills = {member["id"]: member["skills"] for member in members}
+        result = assign_tasks(tasks, capacities, skills)
+        for task in tasks:
+            if task["status"] != "done" and task["id"] in result:
+                task["assignee"] = result[task["id"]]
+        doing = next((task for task in tasks if task["status"] == "todo" and task["assignee"]), None)
+        if doing:
+            doing["status"] = "doing"
+
+    _replace_data(project, members, tasks)
+    st.toast("已載入範例資料")
+
+
+def _render_progress_line():
+    """（內部用）主畫面頂端會變的使用狀態（spec 3.1）。"""
+    tasks = st.session_state["tasks"]
+    active_members = [member for member in st.session_state["members"] if member.get("active", True)]
+    filled = [member for member in active_members if member.get("weekly_hours") is not None]
+
+    step_tasks = f"① 任務 ✅ {len(tasks)} 個" if tasks else "① 任務 ⬜ 還沒有任務"
+    if not active_members:
+        step_time = "② 可用時間 ⬜ 還沒有組員"
+    elif len(filled) == len(active_members):
+        step_time = f"② 可用時間 ✅ {len(filled)}/{len(active_members)} 人已填"
+    else:
+        step_time = f"② 可用時間 ⚠️ {len(filled)}/{len(active_members)} 人已填（沒填的以平均估算）"
+    assigned = any(task.get("assignee") for task in tasks)
+    step_assign = "③ 分配 ✅ 已分配" if assigned else "③ 分配 ⬜ 尚未分配"
+    st.markdown(f"{step_tasks}　→　{step_time}　→　{step_assign}")
+
+    project = st.session_state["project"]
+    today = date.today().isoformat()
+    if is_in_progress(project, tasks, today):
+        st.info(f"**專題進行中：{format_week(project['start'], project['deadline'], today)}**　"
+                "先到「分配與指標」更新任務狀態與實際工時，再看追進度的建議。")
 
 
 st.set_page_config(page_title="FairSplit 公平分工引擎", layout="wide")
 init_state()
 show_notice()
 render_sidebar()
+if render_guide():
+    # 顯示使用教學時不畫分頁，但仍要存檔（例如剛在告知彈窗做的選擇）
+    save_all()
+    st.stop()
 
-# 第一次使用的人照這個順序操作（spec 3.1）
-st.markdown("**使用順序**：① 任務：列出要做的事 → ② 可用時間：每人填每週有空幾小時 → ③ 分配與指標：按「分配」看每人的負載")
+_render_progress_line()
 # 畫分頁前先重算可用工時，三個分頁讀到的才都是最新值（spec 15.5）
 refresh_capacities()
 tab_tasks, tab_availability, tab_assign = st.tabs(["任務", "可用時間", "分配與指標"])
@@ -326,12 +536,11 @@ with tab_tasks:
 with tab_availability:
     render_availability_tab()
 with tab_assign:
+    # 專題進行中時，追進度放在最上方（spec 3.1）
+    render_reassign_section()
     render_assign_section()
     st.divider()
     render_metrics_section()
-    st.divider()
-    # 第二版：重排建議放在指標下面
-    render_reassign_section()
 
 # 每次執行的最後自動存檔（spec 15.2）
 save_all()
