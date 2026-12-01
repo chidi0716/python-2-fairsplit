@@ -2,6 +2,45 @@
 # 規格：docs/spec.md 第 16 節，函式名稱、參數與回傳型別須完全一致。
 
 from datetime import date
+import re
+
+
+def _parse_hours(value):
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        match = re.search(r"\d+(?:\.\d+)?", value)
+        if match:
+            return float(match.group())
+    return None
+
+
+def _parse_unavailable_date(value, start_date, deadline_date):
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = date.fromisoformat(value)
+        if parsed.isoformat() == value and start_date <= parsed <= deadline_date:
+            return parsed
+        return None
+    except ValueError:
+        pass
+
+    match = re.fullmatch(r"\s*(\d{1,2})[/-](\d{1,2})\s*", value)
+    if not match:
+        return None
+    month, day = (int(part) for part in match.groups())
+    candidate_dates = []
+    for year in {start_date.year, deadline_date.year}:
+        try:
+            candidate = date(year, month, day)
+        except ValueError:
+            continue
+        if start_date <= candidate <= deadline_date:
+            candidate_dates.append(candidate)
+    return min(candidate_dates) if candidate_dates else None
 
 
 def validate_availability(data, start, deadline):
@@ -15,15 +54,14 @@ def validate_availability(data, start, deadline):
     if not isinstance(data, dict):
         return cleaned, ["請手動填寫每週可用小時"]
 
-    weekly_hours = data.get("weekly_hours")
-    if (
-        isinstance(weekly_hours, (int, float))
-        and not isinstance(weekly_hours, bool)
-        and 0 <= weekly_hours <= 60
-    ):
-        cleaned["weekly_hours"] = float(weekly_hours)
-    else:
+    weekly_hours = _parse_hours(data.get("weekly_hours"))
+    if weekly_hours is None or weekly_hours < 0:
         messages.append("請手動填寫每週可用小時")
+    elif weekly_hours > 60:
+        cleaned["weekly_hours"] = 60.0
+        messages.append("每週超過 60 小時，已改為 60")
+    else:
+        cleaned["weekly_hours"] = weekly_hours
 
     unavailable_dates = data.get("unavailable_dates")
     if not isinstance(unavailable_dates, list):
@@ -39,25 +77,17 @@ def validate_availability(data, start, deadline):
 
     invalid_date_found = False
     for unavailable_date in unavailable_dates:
-        if not isinstance(unavailable_date, str):
+        parsed_date = _parse_unavailable_date(
+            unavailable_date,
+            start_date,
+            deadline_date,
+        )
+        if parsed_date is None:
             invalid_date_found = True
             continue
-
-        try:
-            parsed_date = date.fromisoformat(unavailable_date)
-        except ValueError:
-            invalid_date_found = True
-            continue
-
-        if (
-            parsed_date.isoformat() != unavailable_date
-            or parsed_date < start_date
-            or parsed_date > deadline_date
-        ):
-            invalid_date_found = True
-            continue
-
-        cleaned["unavailable_dates"].append(unavailable_date)
+        iso_date = parsed_date.isoformat()
+        if iso_date not in cleaned["unavailable_dates"]:
+            cleaned["unavailable_dates"].append(iso_date)
 
     if invalid_date_found:
         messages.append("不合法或超出期間的不可用日期已略過")
