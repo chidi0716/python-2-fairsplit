@@ -6,13 +6,37 @@
       "weekly_hours": 8,
       "unavailable_dates": [
         "2026-12-01"
-      ]
+      ],
+      "active": true,
+      "skills": ["資料蒐集", "文書撰寫"],
+      "joined": null
     },
     {
       "id": "m2",
       "name": "組員乙",
       "weekly_hours": 6,
-      "unavailable_dates": []
+      "unavailable_dates": [],
+      "active": true,
+      "skills": ["簡報製作"],
+      "joined": null
+    },
+    {
+      "id": "m3",
+      "name": "組員丙",
+      "weekly_hours": 5,
+      "unavailable_dates": [],
+      "active": true,
+      "skills": ["程式開發", "美編設計"],
+      "joined": null
+    },
+    {
+      "id": "m4",
+      "name": "組員丁",
+      "weekly_hours": null,
+      "unavailable_dates": [],
+      "active": true,
+      "skills": ["統整協調"],
+      "joined": null
     }
   ]
 }
