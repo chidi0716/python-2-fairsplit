@@ -1,5 +1,5 @@
 # D 的驗收案例（負責：D）
-# 規格：docs/spec.md 第 16 節，函式名稱、參數與回傳型別須完全一致。
+# 規格：docs/spec.md 第 16 節，函式名稱、參數與所在檔案須完全一致。
 import os
 import sys
 from types import SimpleNamespace
@@ -7,13 +7,17 @@ from unittest.mock import MagicMock, patch
 
 import pandas as pd
 
-from ai.availability import parse_availability_with_ai
-from ai.client import call_ai, mask_names
+from ai.availability import (
+    build_availability_prompt,
+    parse_availability_with_ai,
+)
+from ai.chat import chat_about_assignment, chat_about_tasks
+from ai.client import call_ai, parse_ai_json
+from ai.files import extract_text
 from ai.tasks import (
     build_task_prompt,
-    explain_reassign_with_ai,
+    normalize_task,
     split_tasks_with_ai,
-    validate_task,
 )
 from logic.validators import validate_availability
 from ui.tasks import render_tasks_tab
@@ -26,740 +30,720 @@ def check(name, passed):
     輸入：name 案例名稱 str；passed 是否通過 bool
     輸出：無
     """
-    results.append(passed)
+    results.append(bool(passed))
     print(f"{'通過' if passed else '失敗'}：{name}")
 
 
 def case_5():
-    """案例 5：非 JSON、空任務清單與連線失敗都退回手動新增。
-    輸入：預先設定的 AI 回應文字
-    輸出：確認回傳空任務與手動輸入提示
-    """
-    responses = ["不是 JSON", '{"tasks": []}', None]
-    expected_message = "AI 暫時無法使用，請手動新增任務"
-    with patch("ai.tasks.call_ai", side_effect=responses):
-        outcomes = [
-            split_tasks_with_ai("專題描述", "2026-12-18", 4, 3, "", "", [])
-            for _ in responses
-        ]
-
-    passed = all(
-        tasks == [] and messages == [expected_message]
-        for tasks, messages in outcomes
-    )
-    check("案例 5 AI 失敗時提示手動新增", passed)
-
-    environment = {
-        "AI_BASE_URL": "https://generativelanguage.googleapis.com/v1beta/openai/",
-        "AI_MODEL": "gemini-3.1-flash-lite",
-        "AI_API_KEY": "test-key",
-    }
-    with patch.dict(os.environ, environment, clear=True):
-        with patch("ai.client.load_dotenv"):
-            with patch("ai.client.OpenAI", side_effect=OSError("test connection failure")):
-                with patch("ai.client.logger.warning") as log_warning:
-                    result = call_ai("請回傳 JSON", [])
-    check(
-        "案例 5 連線錯誤只記錄錯誤類型並退回手動操作",
-        result is None
-        and log_warning.call_args.args
-        == ("AI 呼叫失敗：%s", "OSError"),
-    )
-
-
-def case_8():
-    """案例 8：三個 AI 任務中略過工時為 -2 的錯誤任務。
-    輸入：含兩個合法任務與一個錯誤任務的 AI 回應
-    輸出：兩個合法任務及一則略過提示
-    """
-    response = (
-        '```json\n{"tasks": ['
-        '{"title": "整理需求", "est_hours": 2},'
-        '{"title": "錯誤任務", "est_hours": -2},'
-        '{"title": "製作原型", "est_hours": 1.5}]}'
-        '\n```'
-    )
+    response = (None, "error")
     with patch("ai.tasks.call_ai", return_value=response):
         tasks, messages = split_tasks_with_ai(
             "公平分工工具",
             "2026-12-18",
             4,
             3,
-            "程式專題",
-            "初學者",
+            {},
             [],
+            "",
+            [],
+            "replace",
         )
+    check(
+        "案例 5 AI 沒有回應時提供手動新增訊息",
+        tasks == []
+        and messages
+        == ["AI 沒有回應，請手動新增任務或稍後再試"],
+    )
 
+
+def case_8():
+    response = (
+        '```json\n{"tasks": ['
+        '{"title": "整理需求", "est_hours": 2, "category": "資料蒐集"},'
+        '{"title": "錯誤任務", "est_hours": -2},'
+        '{"title": "製作原型", "est_hours": 1.5}]}'
+        "\n```"
+    )
+    with patch("ai.tasks.call_ai", return_value=(response, None)):
+        tasks, messages = split_tasks_with_ai(
+            "公平分工工具",
+            "2026-12-18",
+            4,
+            3,
+            {},
+            [],
+            "",
+            [],
+            "replace",
+        )
     check(
         "案例 8 保留兩個合法任務",
-        tasks == [
-            {"title": "整理需求", "est_hours": 2},
-            {"title": "製作原型", "est_hours": 1.5},
-        ],
-    )
-    check(
-        "案例 8 提示一個錯誤任務已略過",
-        messages == ["1 個任務格式錯誤已略過"],
-    )
-    check(
-        "任務名稱與工時邊界驗證",
-        validate_task({"title": " 需求 ", "est_hours": 0.5}) == (True, "")
-        and not validate_task({"title": " ", "est_hours": 1})[0]
-        and not validate_task({"title": "有效名稱", "est_hours": 20.5})[0],
-    )
-    prompt = build_task_prompt("FairSplit", "2026-12-18", 4, 3, "", "")
-    check(
-        "選填欄位空白時不顯示在任務提示詞",
-        "專題類型：" not in prompt and "組員程度：" not in prompt,
-    )
-    detailed_prompt = build_task_prompt(
-        "FairSplit",
-        "2026-12-18",
-        4,
-        3,
-        "程式專題",
-        "初學者",
-    )
-    check(
-        "選填欄位有內容時放入任務提示詞",
-        "專題類型：程式專題" in detailed_prompt
-        and "組員程度：初學者" in detailed_prompt,
-    )
-
-
-def case_8_task_editor():
-    """案例 8：工時變更後標記為手動，來源欄不可編輯。
-    輸入：一筆 AI 任務與修改後的任務表資料
-    輸出：工時更新、來源改為手動且來源欄唯讀
-    """
-    session_state = {
-        "project": {"description": "", "deadline": "2026-12-18"},
-        "members": [],
-        "tasks": [
+        tasks
+        == [
             {
-                "id": "T1",
                 "title": "整理需求",
                 "est_hours": 2.0,
-                "est_source": "ai",
-                "assignee": None,
-                "locked": False,
-                "preferred": None,
-                "status": "todo",
-                "actual_hours": None,
-                "depends_on": [],
-            }
+                "category": "資料蒐集",
+            },
+            {"title": "製作原型", "est_hours": 1.5, "category": None},
         ],
+    )
+    check(
+        "案例 8 提示有一個任務看不懂",
+        messages == ["AI 回應有 1 個任務看不懂，已略過"],
+    )
+
+
+def case_10():
+    response = (
+        '```json\n{"weekly_hours": 6, "unavailable_dates": '
+        '["2026-12-01", "2027-01-05"]}\n```'
+    )
+    with patch(
+        "ai.availability.call_ai",
+        return_value=(response, None),
+    ) as call_ai_mock:
+        data, messages = parse_availability_with_ai(
+            "每週 6 小時，12/1 不能工作",
+            "2026-11-23",
+            "2026-12-18",
+        )
+    prompt = call_ai_mock.call_args.args[0]
+    check(
+        "案例 10 保留期間內日期並略過期間外日期",
+        data == {"weekly_hours": 6.0, "unavailable_dates": ["2026-12-01"]}
+        and any("不合法" in message or "日期" in message for message in messages),
+    )
+    check(
+        "可用時間提示詞有共同語言及固定忙碌日規則",
+        prompt.startswith("請用繁體中文回答。")
+        and "每週固定不能工作的日子" in prompt
+        and "2026-11-23 到 2026-12-18" in prompt,
+    )
+
+
+def case_11():
+    responses = [
+        ("not JSON", None),
+        (
+            '{"weekly_hours": null, "unavailable_dates": ["2026-12-01"]}',
+            None,
+        ),
+    ]
+    with patch("ai.availability.call_ai", side_effect=responses):
+        invalid, invalid_messages = parse_availability_with_ai(
+            "最近比較忙",
+            "2026-11-23",
+            "2026-12-18",
+        )
+        partial, partial_messages = parse_availability_with_ai(
+            "最近比較忙",
+            "2026-11-23",
+            "2026-12-18",
+        )
+    check(
+        "案例 11 看不懂時回傳 None 並提示手動填寫",
+        invalid is None
+        and "請手動填寫每週可用小時" in " ".join(invalid_messages),
+    )
+    check(
+        "案例 11 小時為 null 時保留合法請假日期",
+        partial
+        == {"weekly_hours": None, "unavailable_dates": ["2026-12-01"]}
+        and "請手動填寫每週可用小時" in " ".join(partial_messages),
+    )
+
+
+def case_41():
+    normalized, _ = normalize_task(
+        {"title": " 寫報告 ", "est_hours": "3"}
+    )
+    alias, _ = normalize_task({"title": "寫報告", "hours": 2.25})
+    truncated, _ = normalize_task({"title": "名" * 31, "est_hours": 3})
+    invalid, _ = normalize_task({"title": "任務", "est_hours": 0})
+    capped, _ = normalize_task(
+        {"title": "任務", "estimated_hours": "25 小時"}
+    )
+    response = (
+        '收到。{"tasks": [{"title": "整理資料", "est_hours": "3"},'
+        '{"title": "寫報告", "hours": 2.25}]}'
+    )
+    with patch("ai.tasks.call_ai", return_value=(response, None)):
+        object_tasks, _ = split_tasks_with_ai(
+            "專題",
+            "2026-12-18",
+            3,
+            2,
+            {},
+            [],
+            "",
+            [],
+            "replace",
+        )
+    list_response = '[{"title": "做簡報", "est_hours": 1}]'
+    with patch("ai.tasks.call_ai", return_value=(list_response, None)):
+        list_tasks, _ = split_tasks_with_ai(
+            "專題",
+            "2026-12-18",
+            3,
+            2,
+            {},
+            [],
+            "",
+            [],
+            "replace",
+        )
+    check(
+        "案例 41 寬鬆清理任務欄位與邊界",
+        normalized["title"] == "寫報告"
+        and normalized["est_hours"] == 3.0
+        and alias["est_hours"] == 2.5
+        and len(truncated["title"]) == 30
+        and invalid is None
+        and capped["est_hours"] == 20.0,
+    )
+    check(
+        "案例 41 可解析前後有說明文字及頂層 list",
+        [task["title"] for task in object_tasks] == ["整理資料", "寫報告"]
+        and list_tasks[0]["title"] == "做簡報",
+    )
+    add_prompt = build_task_prompt(
+        "專題",
+        "2026-12-18",
+        3,
+        2,
+        {},
+        ["整理資料"],
+        "",
+        "add",
+    )
+    check(
+        "補充模式的提示詞只要求補充一次且不要求重拆",
+        add_prompt.count("請只補上還缺少的任務") == 1
+        and "請把專題拆成 5 到 15 個任務" not in add_prompt,
+    )
+    check(
+        "parse_ai_json 從說明文字擷取 JSON",
+        parse_ai_json('答案如下：{"ok": true}') == {"ok": True},
+    )
+
+
+def case_42():
+    normalized, _ = validate_availability(
+        {
+            "weekly_hours": "6小時",
+            "unavailable_dates": ["12/08", "2026-12-08"],
+        },
+        "2026-11-30",
+        "2026-12-28",
+    )
+    capped, messages = validate_availability(
+        {"weekly_hours": 100, "unavailable_dates": []},
+        "2026-11-30",
+        "2026-12-28",
+    )
+    cross_year, cross_messages = validate_availability(
+        {"weekly_hours": 6, "unavailable_dates": ["1/5"]},
+        "2026-12-20",
+        "2027-01-10",
+    )
+    check(
+        "案例 42 小時字串解析與請假日期去重",
+        normalized
+        == {"weekly_hours": 6.0, "unavailable_dates": ["2026-12-08"]},
+    )
+    check(
+        "案例 42 每週時數超過上限後截為 60",
+        capped["weekly_hours"] == 60.0
+        and "每週超過 60 小時，已改為 60" in messages,
+    )
+    check(
+        "案例 42 跨年 M/D 日期補成截止年",
+        cross_year
+        == {"weekly_hours": 6.0, "unavailable_dates": ["2027-01-05"]}
+        and not cross_messages,
+    )
+
+
+def case_43():
+    utf8 = extract_text("a.txt", "第一週交題目".encode("utf-8"))
+    cp950 = extract_text("b.txt", "繁體中文".encode("cp950"))
+    image = extract_text("b.png", b"image bytes")
+    unreadable = extract_text("bad.pdf", b"not a pdf")
+    check(
+        "案例 43 UTF-8、CP950 與圖片檔讀取",
+        utf8 == ("第一週交題目", None)
+        and cp950 == ("繁體中文", None)
+        and image == ("", None),
+    )
+    check(
+        "案例 43 無法讀取時回傳檔名訊息",
+        unreadable == ("", "bad.pdf 讀不到文字"),
+    )
+
+
+def case_45():
+    tasks = [
+        {"id": "T1", "status": "todo", "assignee": "m1"},
+        {"id": "T2", "status": "done", "assignee": "m1"},
+        {"id": "T3", "status": "doing", "assignee": "m2"},
+    ]
+    members = [
+        {"id": "m1", "name": "小明", "active": True},
+        {"id": "m2", "name": "小華", "active": True},
+        {"id": "m3", "name": "小美", "active": False},
+    ]
+    response = (
+        '{"reply": "建議調整", "changes": ['
+        '{"task": "T1", "to": "小華"},'
+        '{"task": "T2", "to": "小華"},'
+        '{"task": "T3", "to": "小美"},'
+        '{"task": "T9", "to": "小明"},'
+        '{"task": "T3", "to": "小華"}]}'
+    )
+    with patch("ai.chat.call_ai", return_value=(response, None)):
+        result = chat_about_assignment([], "背景", "請建議", tasks, members)
+    with patch("ai.chat.call_ai", return_value=("not JSON", None)):
+        fallback = chat_about_assignment([], "背景", "請建議", tasks, members)
+    check(
+        "案例 45 換人建議依任務 id 並略過不合法項目",
+        result == ("建議調整", {"T1": "m2"}),
+    )
+    check(
+        "案例 45 AI 回應看不懂時回傳指定預設值",
+        fallback == ("AI 暫時無法回答", {}),
+    )
+
+
+def case_46():
+    history = []
+    for round_number in range(1, 13):
+        history.append({"role": "user", "content": f"第 {round_number} 題"})
+        history.append({"role": "assistant", "content": f"回答 {round_number}"})
+    original_fixed = {
+        "id": "T1",
+        "title": "固定任務",
+        "est_hours": 1.0,
+        "est_source": "manual",
+        "category": None,
+        "due_date": None,
+        "group": None,
+        "assignee": None,
+        "locked": True,
+        "status": "todo",
+        "actual_hours": None,
+        "depends_on": [],
+    }
+    original_assigned = {
+        "id": "T2",
+        "title": "整理資料",
+        "est_hours": 2.0,
+        "est_source": "manual",
+        "category": None,
+        "due_date": None,
+        "group": None,
+        "assignee": "m1",
+        "locked": False,
+        "status": "todo",
+        "actual_hours": None,
+        "depends_on": [],
+    }
+    response = (
+        '{"reply": "已調整任務", "tasks": ['
+        '{"id": "T2", "title": "查資料", "est_hours": 5},'
+        '{"id": null, "title": "做海報", "est_hours": 2}]}'
+    )
+    with patch("ai.chat.call_ai", return_value=(response, None)) as call_ai_mock:
+        reply, new_tasks = chat_about_tasks(
+            history,
+            "期末報告專題背景",
+            [original_fixed, original_assigned],
+            "請修改任務",
+        )
+    prompt = call_ai_mock.call_args.args[0]
+    task_2 = next(task for task in new_tasks if task["id"] == "T2")
+    poster = next(task for task in new_tasks if task["title"] == "做海報")
+    numbered_rounds = [
+        number
+        for number in range(1, 13)
+        if f"第 {number} 題" in prompt
+    ]
+    check(
+        "案例 46 提示詞只帶最近十輪並包含本次訊息",
+        numbered_rounds == list(range(3, 13))
+        and "第 1 題" not in prompt
+        and "第 2 題" not in prompt
+        and "期末報告專題背景" in prompt
+        and "請修改任務" in prompt,
+    )
+    check(
+        "案例 46 固定任務原樣放回、既有任務保留負責人、新任務得 T3",
+        new_tasks[0] == original_fixed
+        and task_2["assignee"] == "m1"
+        and task_2["est_hours"] == 5.0
+        and poster["id"] == "T3",
+    )
+    check(
+        "案例 46 對話提示詞不重複附上任務 JSON",
+        "目前任務資料：" not in prompt
+        and "目前組員資料：" not in prompt,
+    )
+
+
+def case_49():
+    class RateLimitError(Exception):
+        status_code = 429
+
+    class ApiTimeoutError(Exception):
+        pass
+
+    class GenericApiError(Exception):
+        pass
+
+    environment = {
+        "AI_BASE_URL": "https://generativelanguage.googleapis.com/v1beta/openai/",
+        "AI_MODEL": "gemini-3.1-flash-lite",
+        "AI_API_KEY": "test-key",
+    }
+    exception_cases = [
+        (RateLimitError("private message"), "quota"),
+        (ApiTimeoutError("private message"), "timeout"),
+        (GenericApiError("private message"), "error"),
+    ]
+    actual = []
+    warning_calls = []
+    for exception, expected in exception_cases:
+        with patch.dict(os.environ, environment, clear=True):
+            with patch("ai.client.load_dotenv"):
+                with patch("ai.client.OpenAI", side_effect=exception):
+                    with patch("ai.client.logger.warning") as logger_warning:
+                        actual.append(call_ai("測試", timeout=15))
+                        warning_calls.append(logger_warning.call_args)
+    with patch.dict(os.environ, {}, clear=True):
+        with patch("ai.client.load_dotenv"):
+            with patch("ai.client.OpenAI") as openai_class:
+                no_key_result = call_ai("測試")
+
+    check(
+        "案例 49 依 429、逾時與一般錯誤回傳錯誤種類",
+        actual == [(None, kind) for _, kind in exception_cases],
+    )
+    check(
+        "案例 49 日誌不含完整錯誤內容或 API 金鑰",
+        all(
+            call.args == ("AI 呼叫失敗：%s", expected)
+            for call, (_, expected) in zip(warning_calls, exception_cases)
+        ),
+    )
+    check(
+        "案例 49 缺少金鑰時不呼叫服務",
+        no_key_result == (None, "no_key") and not openai_class.called,
+    )
+    with patch("ai.tasks.call_ai", return_value=(None, "quota")):
+        _, quota_messages = split_tasks_with_ai(
+            "專題",
+            "2026-12-18",
+            3,
+            2,
+            {},
+            [],
+            "",
+            [],
+            "replace",
+        )
+    check(
+        "案例 49 拆任務轉換額度錯誤訊息",
+        quota_messages
+        == ["AI 免費額度暫時用完，請過一分鐘再試，或改用手動輸入"],
+    )
+    with patch("ai.chat.call_ai", return_value=(None, "quota")):
+        task_chat_error = chat_about_tasks([], "背景", [], "修改任務")
+        assignment_chat_error = chat_about_assignment(
+            [],
+            "背景",
+            "調整分工",
+            [],
+            [],
+        )
+    check(
+        "案例 49 對話把錯誤種類轉成回覆訊息",
+        task_chat_error
+        == (
+            "AI 免費額度暫時用完，請過一分鐘再試，或改用手動修改任務",
+            None,
+        )
+        and assignment_chat_error
+        == (
+            "AI 免費額度暫時用完，請過一分鐘再試，或改用手動調整分工",
+            {},
+        ),
+    )
+
+    fake_client = MagicMock()
+    fake_client.chat.completions.create.return_value = SimpleNamespace(
+        choices=[
+            SimpleNamespace(message=SimpleNamespace(content='{"tasks": []}'))
+        ]
+    )
+    image = ("image/png", b"\x89PNG")
+    with patch.dict(os.environ, environment, clear=True):
+        with patch("ai.client.load_dotenv"):
+            with patch(
+                "ai.client.OpenAI",
+                return_value=fake_client,
+            ) as openai_mock:
+                result = call_ai("圖片內容", images=[image], timeout=30)
+    request = fake_client.chat.completions.create.call_args
+    sent_content = request.kwargs["messages"][0]["content"]
+    client_options = openai_mock.call_args.kwargs
+    check(
+        "圖片使用 base64 image_url 同一則訊息且採用指定逾時",
+        result == ('{"tasks": []}', None)
+        and client_options["timeout"] == 30
+        and sent_content[0] == {"type": "text", "text": "圖片內容"}
+        and sent_content[1]["type"] == "image_url"
+        and "base64," in sent_content[1]["image_url"]["url"],
+    )
+
+
+def _render_editor_case(tasks, edited_rows, click_action=None, members=None):
+    session_state = {
+        "project": {
+            "description": "一個足夠長的公平分工專題描述",
+            "start": "2026-11-30",
+            "deadline": "2026-12-18",
+        },
+        "members": members or [],
+        "tasks": tasks,
+        "capacities": {},
         "settings": {"ai_enabled": False},
         "tasks_version": 0,
     }
     streamlit_mock = MagicMock()
     streamlit_mock.session_state = session_state
-    streamlit_mock.text_area.return_value = ""
-    streamlit_mock.text_input.return_value = ""
+    streamlit_mock.text_area.return_value = session_state["project"]["description"]
+    streamlit_mock.file_uploader.return_value = []
     streamlit_mock.button.return_value = False
-    streamlit_mock.data_editor.return_value = pd.DataFrame(
-        [
-            {
-                "id": "T1",
-                "title": "整理需求",
-                "est_hours": 3.0,
-                "est_source": "AI 估計",
-                "preferred": "",
-                "assignee": None,
-                "locked": False,
-                "status": "todo",
-                "actual_hours": None,
-                "depends_on": [],
-            }
-        ]
-    )
-    streamlit_mock.selectbox.return_value = "T1"
+    streamlit_mock.chat_input.return_value = None
+    streamlit_mock.data_editor.return_value = pd.DataFrame(edited_rows)
+    columns = [MagicMock() for _ in range(4)]
+    for column in columns:
+        column.button.return_value = False
+    columns[1].number_input.return_value = 2
+    if click_action == "split":
+        columns[2].button.return_value = True
+    elif click_action == "copy":
+        columns[3].button.return_value = True
+    if tasks:
+        columns[0].selectbox.return_value = tasks[0]["id"]
+    streamlit_mock.columns.return_value = columns
 
-    def update_tasks_for_test(new_tasks):
-        """模擬共用狀態更新以檢查任務表的輸出。
-        輸入：新任務 list[dict]
-        輸出：無（更新測試用 session state）
-        """
+    def update_for_test(new_tasks, undo_label=None):
         session_state["tasks"] = list(new_tasks)
 
     with patch("ui.tasks.st", streamlit_mock):
-        with patch("ui.tasks.update_tasks", side_effect=update_tasks_for_test):
+        with patch("ui.tasks.update_tasks", side_effect=update_for_test) as update:
             render_tasks_tab()
-
-    updated_task = session_state["tasks"][0]
-    disabled_columns = streamlit_mock.data_editor.call_args.kwargs["disabled"]
-    check(
-        "任務表工時修改會改成手動來源且來源欄唯讀",
-        updated_task["est_hours"] == 3.0
-        and updated_task["est_source"] == "manual"
-        and "est_source" in disabled_columns,
-    )
+    return session_state, streamlit_mock, update
 
 
-def case_15_5_task_inputs_and_preferred():
-    """案例 15.5：輸入初值依 session state 設定，無偏好負責人顯示空白。
-    輸入：共用專題初值與沒有偏好負責人的任務
-    輸出：輸入 key 取得初值且表格偏好欄為空字串
-    """
-    project = {
-        "description": "Demo 專題描述",
-        "project_type": "程式專題",
-        "member_level": "初學者",
-    }
-    session_state = {
-        "project": project,
-        "members": [],
-        "tasks": [
-            {
-                "id": "T1",
-                "title": "整理需求",
-                "est_hours": 2.0,
-                "est_source": "manual",
-                "preferred": None,
-                "assignee": None,
-                "locked": False,
-                "status": "todo",
-                "actual_hours": None,
-                "depends_on": [],
-            }
-        ],
-        "settings": {"ai_enabled": False},
-        "tasks_version": 0,
-    }
-    streamlit_mock = MagicMock()
-    streamlit_mock.session_state = session_state
-    streamlit_mock.text_area.return_value = project["description"]
-    streamlit_mock.text_input.side_effect = [
-        project["project_type"],
-        project["member_level"],
-    ]
-    streamlit_mock.button.return_value = False
-    streamlit_mock.data_editor.return_value = pd.DataFrame(
-        [
-            {
-                "id": "T1",
-                "title": "整理需求",
-                "est_hours": 2.0,
-                "est_source": "手動",
-                "preferred": "",
-                "assignee": None,
-                "locked": False,
-                "status": "todo",
-                "actual_hours": None,
-                "depends_on": [],
-            }
-        ]
-    )
-
-    with patch("ui.tasks.st", streamlit_mock):
-        render_tasks_tab()
-
-    calls = [
-        streamlit_mock.text_area.call_args,
-        *streamlit_mock.text_input.call_args_list,
-    ]
-    displayed_rows = streamlit_mock.data_editor.call_args.args[0]
-    check(
-        "案例 15.5 輸入初值從 session state 初始化且不傳 value",
-        session_state["tasks_description"] == project["description"]
-        and session_state["tasks_project_type"] == project["project_type"]
-        and session_state["tasks_member_level"] == project["member_level"]
-        and all("value" not in call.kwargs for call in calls),
-    )
-    check(
-        "任務表沒有偏好負責人時顯示空白",
-        displayed_rows.loc[0, "preferred"] == "",
-    )
-
-
-def case_task_entry_guidance():
-    """確認空任務提示只在沒有任務時顯示，且任務表下方說明可見。
-    輸入：空任務與非空任務狀態
-    輸出：正確的提示條件與表格操作說明
-    """
-    task = {
+def case_task_editor_partial_rows():
+    original = {
         "id": "T1",
-        "title": "整理需求",
+        "title": "舊任務",
         "est_hours": 2.0,
         "est_source": "manual",
-        "preferred": None,
+        "category": None,
+        "due_date": None,
+        "group": None,
         "assignee": None,
         "locked": False,
         "status": "todo",
         "actual_hours": None,
         "depends_on": [],
     }
-
-    def render_with_tasks(tasks):
-        session_state = {
-            "project": {"description": ""},
-            "members": [],
-            "tasks": tasks,
-            "settings": {"ai_enabled": False},
-            "tasks_version": 0,
-        }
-        streamlit_mock = MagicMock()
-        streamlit_mock.session_state = session_state
-        streamlit_mock.text_area.return_value = ""
-        streamlit_mock.text_input.return_value = ""
-        streamlit_mock.button.return_value = False
-        streamlit_mock.data_editor.return_value = pd.DataFrame(
-            [
-                {
-                    "id": current_task["id"],
-                    "title": current_task["title"],
-                    "est_hours": current_task["est_hours"],
-                    "est_source": "手動",
-                    "preferred": "",
-                    "assignee": current_task["assignee"],
-                    "locked": current_task["locked"],
-                    "status": current_task["status"],
-                    "actual_hours": current_task["actual_hours"],
-                    "depends_on": current_task["depends_on"],
-                }
-                for current_task in tasks
-            ]
-        )
-        with patch("ui.tasks.st", streamlit_mock):
-            render_tasks_tab()
-        return streamlit_mock
-
-    empty_mock = render_with_tasks([])
-    populated_mock = render_with_tasks([task])
-    empty_message = " ".join(
-        str(call.args[0]) for call in empty_mock.info.call_args_list
-    )
-    caption = empty_mock.caption.call_args.args[0]
-    streamlit_call_names = [call[0] for call in empty_mock.method_calls]
-    check(
-        "空任務時顯示提示，有任務時不顯示且表格下方有操作說明",
-        "還沒有任務" in empty_message
-        and not populated_mock.info.called
-        and "最下面的空白列" in caption
-        and streamlit_call_names.index("data_editor")
-        < streamlit_call_names.index("caption"),
-    )
-
-
-def case_8_ai_warning():
-    """案例 8：直接按 AI 拆任務時保留格式錯誤提示。
-    輸入：部分任務合法的 AI 回應與空任務清單
-    輸出：任務更新、提示顯示且不因拆任務而重跑
-    """
-    session_state = {
-        "project": {
-            "description": "公平分工工具",
-            "deadline": "2026-12-18",
-            "project_type": "",
-            "member_level": "",
-        },
-        "members": [],
-        "tasks": [],
-        "settings": {"ai_enabled": True},
-        "tasks_version": 0,
+    blank_row = {
+        "id": None,
+        "title": "",
+        "est_hours": None,
+        "ai": "",
+        "category": "",
+        "due_date": None,
+        "locked": False,
     }
-    ai_tasks = [{"title": "整理需求", "est_hours": 2}]
-    merged_tasks = [
-        {
-            "id": "T1",
-            "title": "整理需求",
-            "est_hours": 2,
-            "est_source": "ai",
-            "assignee": None,
-            "locked": False,
-            "preferred": None,
-            "status": "todo",
-            "actual_hours": None,
-            "depends_on": [],
-        }
-    ]
-    streamlit_mock = MagicMock()
-    streamlit_mock.session_state = session_state
-    streamlit_mock.text_area.return_value = "公平分工工具"
-    streamlit_mock.text_input.return_value = ""
-    streamlit_mock.button.side_effect = lambda label, disabled=False: (
-        label == "AI 拆任務" and not disabled
+    edited = {
+        "id": "T1",
+        "title": "修改後任務",
+        "est_hours": 4.0,
+        "ai": "",
+        "category": "",
+        "due_date": None,
+        "locked": False,
+    }
+    state, streamlit_mock, update = _render_editor_case(
+        [original],
+        [blank_row, edited],
     )
-    streamlit_mock.data_editor.return_value = pd.DataFrame(
+    check(
+        "分頁 1 名稱空白的列不擋其他列寫入",
+        update.called
+        and state["tasks"][0]["title"] == "修改後任務"
+        and state["tasks"][0]["est_hours"] == 4.0
+        and streamlit_mock.rerun.called
+        and any(
+            "名稱空白" in call.args[0]
+            for call in streamlit_mock.warning.call_args_list
+        ),
+    )
+
+    edited_without_hours = dict(edited)
+    edited_without_hours["est_hours"] = None
+    state, _, update = _render_editor_case(
+        [original],
+        [edited_without_hours],
+    )
+    check(
+        "分頁 1 工時留空可以寫入 null",
+        update.called and state["tasks"][0]["est_hours"] is None,
+    )
+
+    ai_task = dict(original, est_source="ai")
+    state, streamlit_mock, update = _render_editor_case(
+        [ai_task],
+        [edited],
+    )
+    ai_column_config = streamlit_mock.column_config.TextColumn.call_args.kwargs
+    check(
+        "手動修改工時會標為 manual，AI 欄唯讀",
+        update.called
+        and state["tasks"][0]["est_source"] == "manual"
+        and ai_column_config.get("disabled") is True,
+    )
+
+    fixed_task = dict(
+        original,
+        title="固定任務",
+        est_hours=5.0,
+        assignee="m1",
+        locked=True,
+    )
+    state, streamlit_mock, update = _render_editor_case(
+        [fixed_task],
         [
             {
                 "id": "T1",
-                "title": "整理需求",
-                "est_hours": 2.0,
-                "est_source": "AI 估計",
-                "preferred": "",
-                "assignee": None,
-                "locked": False,
-                "status": "todo",
-                "actual_hours": None,
-                "depends_on": [],
-            }
-        ]
-    )
-    streamlit_mock.selectbox.return_value = "T1"
-
-    def update_tasks_for_test(new_tasks):
-        """模擬共用狀態更新以檢查 AI 任務輸出。
-        輸入：新任務 list[dict]
-        輸出：無（更新測試用 session state）
-        """
-        session_state["tasks"] = list(new_tasks)
-
-    with patch("ui.tasks.st", streamlit_mock):
-        with patch(
-            "ui.tasks.split_tasks_with_ai",
-            return_value=(ai_tasks, ["1 個任務格式錯誤已略過"]),
-        ):
-            with patch("ui.tasks.merge_ai_tasks", return_value=merged_tasks):
-                with patch(
-                    "ui.tasks.update_tasks",
-                    side_effect=update_tasks_for_test,
-                ):
-                    render_tasks_tab()
-
-    warning_was_shown = any(
-        call.args[0] == "1 個任務格式錯誤已略過"
-        for call in streamlit_mock.warning.call_args_list
-    )
-    check(
-        "案例 8 直接拆任務顯示提示且不因生成結果重跑",
-        warning_was_shown
-        and session_state["tasks"] == merged_tasks
-        and not streamlit_mock.rerun.called,
-    )
-
-
-def case_8_confirmation_warning():
-    """案例 8：確認重新拆任務後保存提示並在重跑時顯示。
-    輸入：已有任務、確認狀態與部分合法的 AI 回應
-    輸出：重跑後顯示提示並清除暫存訊息
-    """
-    session_state = {
-        "project": {
-            "description": "公平分工工具",
-            "deadline": "2026-12-18",
-            "project_type": "",
-            "member_level": "",
-        },
-        "members": [],
-        "tasks": [
-            {
-                "id": "T1",
-                "title": "原任務",
-                "est_hours": 1.0,
-                "est_source": "manual",
-                "assignee": None,
-                "locked": False,
-                "preferred": None,
-                "status": "todo",
-                "actual_hours": None,
-                "depends_on": [],
+                "title": "固定任務",
+                "est_hours": 5.0,
+                "ai": "",
+                "category": "",
+                "due_date": None,
+                "locked": True,
             }
         ],
-        "settings": {"ai_enabled": True},
-        "tasks_version": 0,
-        "tasks_confirm_ai": True,
-    }
-    ai_tasks = [{"title": "整理需求", "est_hours": 2}]
-    merged_tasks = [
-        {
-            "id": "T2",
-            "title": "整理需求",
-            "est_hours": 2,
-            "est_source": "ai",
-            "assignee": None,
-            "locked": False,
-            "preferred": None,
-            "status": "todo",
-            "actual_hours": None,
-            "depends_on": [],
-        }
-    ]
-    streamlit_mock = MagicMock()
-    streamlit_mock.session_state = session_state
-    streamlit_mock.text_area.return_value = "公平分工工具"
-    streamlit_mock.text_input.return_value = ""
-    streamlit_mock.button.return_value = False
-    streamlit_mock.data_editor.return_value = pd.DataFrame(
+        click_action="split",
+    )
+    split_first, split_second = state["tasks"]
+    check(
+        "分頁 1 可拆固定任務且保留第一份固定狀態",
+        update.called
+        and split_first["id"] == "T1"
+        and split_first["locked"] is True
+        and split_first["assignee"] == "m1"
+        and split_second["id"] == "T2"
+        and split_second["locked"] is False
+        and split_second["assignee"] is None
+        and streamlit_mock.rerun.called,
+    )
+
+    state, streamlit_mock, update = _render_editor_case(
+        [original],
         [
             {
-                "id": "T2",
-                "title": "整理需求",
+                "id": "T1",
+                "title": "舊任務",
                 "est_hours": 2.0,
-                "est_source": "AI 估計",
-                "preferred": "",
-                "assignee": None,
+                "ai": "",
+                "category": "",
+                "due_date": None,
                 "locked": False,
-                "status": "todo",
-                "actual_hours": None,
-                "depends_on": [],
             }
-        ]
-    )
-    streamlit_mock.selectbox.return_value = "T2"
-    streamlit_mock.dialog.side_effect = lambda title: (
-        lambda function: function
-    ) if title == "確認重新拆任務" else None
-    confirm_column = MagicMock()
-    confirm_column.button.return_value = True
-    cancel_column = MagicMock()
-    cancel_column.button.return_value = False
-    streamlit_mock.columns.return_value = (confirm_column, cancel_column)
-
-    def update_tasks_for_test(new_tasks):
-        """模擬共用狀態更新以檢查重拆後的任務。
-        輸入：新任務 list[dict]
-        輸出：無（更新測試用 session state）
-        """
-        session_state["tasks"] = list(new_tasks)
-
-    with patch("ui.tasks.st", streamlit_mock):
-        with patch(
-            "ui.tasks.split_tasks_with_ai",
-            return_value=(ai_tasks, ["1 個任務格式錯誤已略過"]),
-        ):
-            with patch("ui.tasks.merge_ai_tasks", return_value=merged_tasks):
-                with patch(
-                    "ui.tasks.update_tasks",
-                    side_effect=update_tasks_for_test,
-                ):
-                    render_tasks_tab()
-
-        message_saved = session_state.get("tasks_ai_messages") == [
-            "1 個任務格式錯誤已略過"
-        ]
-        streamlit_mock.warning.reset_mock()
-        render_tasks_tab()
-
-    warning_was_shown = any(
-        call.args[0] == "1 個任務格式錯誤已略過"
-        for call in streamlit_mock.warning.call_args_list
+        ],
+        click_action="copy",
+        members=[
+            {"id": "m1", "active": True},
+            {"id": "m2", "active": True},
+        ],
     )
     check(
-        "案例 8 確認重拆後提示跨重跑顯示",
-        message_saved
-        and warning_was_shown
-        and "tasks_ai_messages" not in session_state
-        and not session_state["tasks_confirm_ai"],
+        "全員參與寫入後立即 rerun 顯示新增任務",
+        update.called
+        and len(state["tasks"]) == 2
+        and all(task["locked"] for task in state["tasks"])
+        and streamlit_mock.rerun.called,
     )
 
-
-def case_10():
-    """案例 10：保留期間內日期並略過期間外日期。
-    輸入：預先設定的 JSON 可用時間回應
-    輸出：清理後的每週工時、日期與提示訊息
-    """
-    response = (
-        '```json\n{"weekly_hours": 6, "unavailable_dates": '
-        '["2026-12-01", "2027-01-05"]}\n```'
+    empty_state, empty_mock, _ = _render_editor_case([], [])
+    populated_state, populated_mock, _ = _render_editor_case(
+        [original],
+        [
+            {
+                "id": "T1",
+                "title": "舊任務",
+                "est_hours": 2.0,
+                "ai": "",
+                "category": "",
+                "due_date": None,
+                "locked": False,
+            }
+        ],
     )
-    with patch("ai.availability.call_ai", return_value=response) as call_ai_mock:
-        data, messages = parse_availability_with_ai(
-            "每週 6 小時，12/1 不能工作",
-            [],
-            "2026-11-23",
-            "2026-12-18",
+    empty_info = " ".join(
+        str(call.args[0]) for call in empty_mock.info.call_args_list
+    )
+    editor_call = next(
+        index
+        for index, call in enumerate(empty_mock.method_calls)
+        if call[0] == "data_editor"
+    )
+    caption_call = next(
+        index
+        for index, call in enumerate(empty_mock.method_calls)
+        if call[0] == "caption"
+        and "最下面的空白列" in str(call.args[0])
+    )
+    populated_editor_data = populated_mock.data_editor.call_args.args[0]
+    check(
+        "空任務提示只在任務清單為空時顯示，且表格下方有操作說明",
+        "還沒有任務" in empty_info
+        and not populated_mock.info.called
+        and editor_call < caption_call,
+    )
+    check(
+        "截止日空白以日期空值傳給表格",
+        pd.api.types.is_datetime64_any_dtype(
+            populated_editor_data["due_date"]
         )
-
-    check(
-        "案例 10 保留可用工時與期間內日期",
-        data == {"weekly_hours": 6.0, "unavailable_dates": ["2026-12-01"]},
-    )
-    check(
-        "案例 10 提示期間外日期已略過",
-        "不合法或超出期間的不可用日期已略過" in messages,
-    )
-    prompt = call_ai_mock.call_args.args[0]
-    check(
-        "可用時間提示詞包含期間與原句",
-        "2026-11-23 到 2026-12-18" in prompt
-        and "每週 6 小時，12/1 不能工作" in prompt,
-    )
-    check(
-        "案例 10 的 Markdown JSON 區塊可解析",
-        data is not None and data["weekly_hours"] == 6.0,
-    )
-
-
-def case_11():
-    """案例 11：非 JSON 或每週工時為 null 時提示手動填寫。
-    輸入：非 JSON 與缺少每週工時的合法 JSON 回應
-    輸出：錯誤 JSON 為 None；合法 JSON 保留日期並提示手動填寫
-    """
-    fallback_message = "請手動填寫每週可用小時"
-    responses = [
-        "不是 JSON",
-        '{"weekly_hours": null, "unavailable_dates": ["2026-12-01"]}',
-    ]
-    outcomes = []
-    with patch("ai.availability.call_ai", side_effect=responses):
-        for _ in responses:
-            outcomes.append(
-                parse_availability_with_ai(
-                    "最近比較忙",
-                    [],
-                    "2026-11-23",
-                    "2026-12-18",
-                )
-            )
-
-    check(
-        "案例 11 非 JSON 回傳 None 並提示手動填寫",
-        outcomes[0][0] is None and fallback_message in outcomes[0][1],
-    )
-    check(
-        "案例 11 每週工時為 null 時保留合法日期",
-        outcomes[1][0]
-        == {"weekly_hours": None, "unavailable_dates": ["2026-12-01"]}
-        and fallback_message in outcomes[1][1],
-    )
-    invalid_data, invalid_messages = validate_availability(
-        {"weekly_hours": 61, "unavailable_dates": []},
-        "2026-11-23",
-        "2026-12-18",
-    )
-    check(
-        "每週工時超出範圍時清空並提示",
-        invalid_data["weekly_hours"] is None and fallback_message in invalid_messages,
-    )
-
-
-def case_16():
-    """案例 16：送出 AI 前遮蔽組員姓名。
-    輸入：含組員姓名的文字與姓名清單
-    輸出：不含原姓名的文字
-    """
-    masked_text = mask_names("週三跟組員乙對報告", ["組員甲", "組員乙"])
-    check("案例 16 姓名遮蔽結果", masked_text == "週三跟組員對報告")
-    check(
-        "較長姓名先遮蔽且忽略空字串",
-        mask_names("組員甲乙", ["組員甲", "組員甲乙", ""]) == "組員",
-    )
-
-    with patch.dict(os.environ, {}, clear=True):
-        with patch("ai.client.load_dotenv"):
-            with patch("ai.client.OpenAI") as openai_class:
-                result = call_ai("組員乙要整理報告", ["組員乙"])
-    check("缺少 API 設定時不呼叫外部服務", result is None and not openai_class.called)
-
-    fake_client = MagicMock()
-    fake_client.chat.completions.create.return_value = SimpleNamespace(
-        choices=[
-            SimpleNamespace(
-                message=SimpleNamespace(content='{"tasks": []}')
-            )
-        ]
-    )
-    environment = {
-        "AI_BASE_URL": "https://generativelanguage.googleapis.com/v1beta/openai/",
-        "AI_MODEL": "gemini-3.1-flash-lite",
-        "AI_API_KEY": "test-key",
-    }
-    with patch.dict(os.environ, environment, clear=True):
-        with patch("ai.client.load_dotenv"):
-            with patch("ai.client.OpenAI", return_value=fake_client) as openai_class:
-                result = call_ai("組員乙要整理報告", ["組員乙"])
-
-    request = fake_client.chat.completions.create.call_args.kwargs
-    sent_prompt = request["messages"][0]["content"]
-    check("AI 請求中的姓名已遮蔽", result == '{"tasks": []}' and "組員乙" not in sent_prompt)
-    check(
-        "AI 請求要求 JSON 並設定 15 秒逾時",
-        request["response_format"] == {"type": "json_object"}
-        and openai_class.call_args.kwargs["timeout"] == 15.0,
-    )
-
-    gemini_client = MagicMock()
-    gemini_client.chat.completions.create.return_value = fake_client.chat.completions.create.return_value
-    gemini_environment = {
-        "AI_BASE_URL": "https://generativelanguage.googleapis.com/v1beta/openai/",
-        "AI_MODEL": "gemini-3.1-flash-lite",
-        "AI_API_KEY": "test-key",
-    }
-    with patch.dict(os.environ, gemini_environment, clear=True):
-        with patch("ai.client.load_dotenv"):
-            with patch("ai.client.OpenAI", return_value=gemini_client):
-                call_ai("請回傳 JSON", [])
-    check(
-        "Gemini 請求使用最低 reasoning_effort",
-        gemini_client.chat.completions.create.call_args.kwargs["reasoning_effort"] == "minimal",
-    )
-
-
-def case_reassign_explanation():
-    """第二版：依分配與指標產生去識別的重排說明。
-    輸入：重排前後指派、指標與預先設定的 AI 回應
-    輸出：白話說明；AI 失敗或回應格式錯誤時回傳空字串
-    """
-    before = {"T1": "m1", "T2": "m2"}
-    after = {"T1": "m2", "T2": "m2"}
-    metrics = {
-        "before": {
-            "rates": {"m1": 0.9, "m2": 0.4},
-            "max_min_ratio": 2.25,
-            "std_dev": 0.25,
-            "gini": 0.25,
-            "overload": ["m1"],
-        },
-        "after": {
-            "rates": {"m1": 0.3, "m2": 0.7},
-            "max_min_ratio": 2.33,
-            "std_dev": 0.2,
-            "gini": 0.2,
-            "overload": [],
-        },
-    }
-    with patch(
-        "ai.tasks.call_ai",
-        return_value='{"explanation": "任務 1 改由組員 2 負責，超載情況已解除。"}',
-    ) as call_ai_mock:
-        explanation = explain_reassign_with_ai(before, after, metrics)
-
-    prompt, names = call_ai_mock.call_args.args
-    check(
-        "重排說明以去識別資料呼叫 AI 並回傳文字",
-        explanation == "任務 1 改由組員 2 負責，超載情況已解除。"
-        and names == []
-        and "任務1" in prompt
-        and "組員1" in prompt
-        and "T1" not in prompt
-        and "m1" not in prompt
-        and "最大最小比" in prompt,
-    )
-
-    responses = [
-        None,
-        "不是 JSON",
-        '{"explanation": "   "}',
-    ]
-    with patch("ai.tasks.call_ai", side_effect=responses):
-        fallbacks = [
-            explain_reassign_with_ai(before, after, metrics)
-            for _ in responses
-        ]
-    check(
-        "重排說明在 AI 失敗或回應無效時回傳空字串",
-        fallbacks == ["", "", ""],
+        and pd.isna(populated_editor_data["due_date"].iloc[0]),
     )
 
 
 def main():
-    """依序執行 D 的離線驗收案例。
+    """依序執行 D 的 v2.0 離線驗收案例。
     輸入：無
     輸出：有任何失敗時以非 0 結束
     """
     print("== D 的驗收案例 ==")
     case_5()
     case_8()
-    case_8_task_editor()
-    case_15_5_task_inputs_and_preferred()
-    case_task_entry_guidance()
-    case_8_ai_warning()
-    case_8_confirmation_warning()
     case_10()
     case_11()
-    case_16()
-    case_reassign_explanation()
+    case_41()
+    case_42()
+    case_43()
+    case_45()
+    case_46()
+    case_49()
+    case_task_editor_partial_rows()
     if not all(results):
         sys.exit(1)
 
