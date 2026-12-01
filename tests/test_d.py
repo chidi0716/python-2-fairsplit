@@ -207,6 +207,21 @@ def case_41():
         [task["title"] for task in object_tasks] == ["整理資料", "寫報告"]
         and list_tasks[0]["title"] == "做簡報",
     )
+    add_prompt = build_task_prompt(
+        "專題",
+        "2026-12-18",
+        3,
+        2,
+        {},
+        ["整理資料"],
+        "",
+        "add",
+    )
+    check(
+        "補充模式的提示詞只要求補充一次且不要求重拆",
+        add_prompt.count("請只補上還缺少的任務") == 1
+        and "請把專題拆成 5 到 15 個任務" not in add_prompt,
+    )
     check(
         "parse_ai_json 從說明文字擷取 JSON",
         parse_ai_json('答案如下：{"ok": true}') == {"ok": True},
@@ -368,6 +383,11 @@ def case_46():
         and task_2["est_hours"] == 5.0
         and poster["id"] == "T3",
     )
+    check(
+        "案例 46 對話提示詞不重複附上任務 JSON",
+        "目前任務資料：" not in prompt
+        and "目前組員資料：" not in prompt,
+    )
 
 
 def case_49():
@@ -486,14 +506,14 @@ def case_49():
     )
 
 
-def _render_editor_case(tasks, edited_rows):
+def _render_editor_case(tasks, edited_rows, click_action=None, members=None):
     session_state = {
         "project": {
             "description": "一個足夠長的公平分工專題描述",
             "start": "2026-11-30",
             "deadline": "2026-12-18",
         },
-        "members": [],
+        "members": members or [],
         "tasks": tasks,
         "capacities": {},
         "settings": {"ai_enabled": False},
@@ -509,6 +529,11 @@ def _render_editor_case(tasks, edited_rows):
     columns = [MagicMock() for _ in range(4)]
     for column in columns:
         column.button.return_value = False
+    columns[1].number_input.return_value = 2
+    if click_action == "split":
+        columns[2].button.return_value = True
+    elif click_action == "copy":
+        columns[3].button.return_value = True
     if tasks:
         columns[0].selectbox.return_value = tasks[0]["id"]
     streamlit_mock.columns.return_value = columns
@@ -564,6 +589,7 @@ def case_task_editor_partial_rows():
         update.called
         and state["tasks"][0]["title"] == "修改後任務"
         and state["tasks"][0]["est_hours"] == 4.0
+        and streamlit_mock.rerun.called
         and any(
             "名稱空白" in call.args[0]
             for call in streamlit_mock.warning.call_args_list
@@ -592,6 +618,68 @@ def case_task_editor_partial_rows():
         update.called
         and state["tasks"][0]["est_source"] == "manual"
         and ai_column_config.get("disabled") is True,
+    )
+
+    fixed_task = dict(
+        original,
+        title="固定任務",
+        est_hours=5.0,
+        assignee="m1",
+        locked=True,
+    )
+    state, streamlit_mock, update = _render_editor_case(
+        [fixed_task],
+        [
+            {
+                "id": "T1",
+                "title": "固定任務",
+                "est_hours": 5.0,
+                "ai": "",
+                "category": "",
+                "due_date": None,
+                "locked": True,
+            }
+        ],
+        click_action="split",
+    )
+    split_first, split_second = state["tasks"]
+    check(
+        "分頁 1 可拆固定任務且保留第一份固定狀態",
+        update.called
+        and split_first["id"] == "T1"
+        and split_first["locked"] is True
+        and split_first["assignee"] == "m1"
+        and split_second["id"] == "T2"
+        and split_second["locked"] is False
+        and split_second["assignee"] is None
+        and streamlit_mock.rerun.called,
+    )
+
+    state, streamlit_mock, update = _render_editor_case(
+        [original],
+        [
+            {
+                "id": "T1",
+                "title": "舊任務",
+                "est_hours": 2.0,
+                "ai": "",
+                "category": "",
+                "due_date": None,
+                "locked": False,
+            }
+        ],
+        click_action="copy",
+        members=[
+            {"id": "m1", "active": True},
+            {"id": "m2", "active": True},
+        ],
+    )
+    check(
+        "全員參與寫入後立即 rerun 顯示新增任務",
+        update.called
+        and len(state["tasks"]) == 2
+        and all(task["locked"] for task in state["tasks"])
+        and streamlit_mock.rerun.called,
     )
 
     empty_state, empty_mock, _ = _render_editor_case([], [])
@@ -623,11 +711,19 @@ def case_task_editor_partial_rows():
         if call[0] == "caption"
         and "最下面的空白列" in str(call.args[0])
     )
+    populated_editor_data = populated_mock.data_editor.call_args.args[0]
     check(
         "空任務提示只在任務清單為空時顯示，且表格下方有操作說明",
         "還沒有任務" in empty_info
         and not populated_mock.info.called
         and editor_call < caption_call,
+    )
+    check(
+        "截止日空白以日期空值傳給表格",
+        pd.api.types.is_datetime64_any_dtype(
+            populated_editor_data["due_date"]
+        )
+        and pd.isna(populated_editor_data["due_date"].iloc[0]),
     )
 
 

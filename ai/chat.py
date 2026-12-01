@@ -1,8 +1,6 @@
 # 任務對話與分工意見（負責：D）
 # 規格：docs/spec.md 第 16 節，函式名稱、參數與回傳型別須完全一致。
 
-import json
-
 from ai.client import call_ai, parse_ai_json
 from ai.tasks import normalize_task
 from logic.task_ops import next_task_id
@@ -61,8 +59,7 @@ def chat_about_tasks(history, context, tasks, message, attachment_text=""):
             "只回傳 JSON，格式為：{\"reply\": \"回覆文字\", \"tasks\": [{\"id\": \"T1\", \"title\": \"任務名稱\", \"est_hours\": 3, \"category\": null}] 或 null}。",
             "現有任務保留原本的 id，新任務的 id 填 null；沒列出的任務代表刪除；固定的任務必須原樣保留。",
             "tasks 不是 null 時，請回傳完整的新任務清單。",
-            "目前任務資料：",
-            json.dumps(tasks, ensure_ascii=False),
+            "任務資料與 id 已包含在專題背景中，請依背景內容回傳。",
         ]
     )
     prompt = _build_chat_prompt(
@@ -142,10 +139,7 @@ def chat_about_assignment(history, context, message, tasks, members):
         [
             "只回傳 JSON，格式為：{\"reply\": \"回覆文字\", \"changes\": [{\"task\": \"任務 id\", \"to\": \"組員姓名\"}]}。",
             "你只能提出建議，由組長確認效果後決定是否套用；已完成的任務不要移動；任務請用 id。",
-            "目前任務資料：",
-            json.dumps(tasks, ensure_ascii=False),
-            "目前組員資料：",
-            json.dumps(members, ensure_ascii=False),
+            "任務與組員資料已包含在專題背景中，請依背景中的任務 id 與組員姓名回覆。",
         ]
     )
     prompt = _build_chat_prompt(context, history, message, requirements)

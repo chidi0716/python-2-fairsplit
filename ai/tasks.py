@@ -40,12 +40,10 @@ def build_task_prompt(
             + "、".join(existing_titles)
             + "。請只補上還缺少的任務（最多 10 個），不要重複已有的任務。"
         )
-        task_request = "請只補上還缺少的任務（最多 10 個），不要重複已有的任務。"
     else:
-        task_request = "請把專題拆成 5 到 15 個任務"
+        prompt_lines.append("請把專題拆成 5 到 15 個任務")
     prompt_lines.extend(
         [
-            task_request,
             "並估計每個任務需要的工作小時（0.5 到 20 之間，以 0.5 為單位），",
             "並從「資料蒐集、文書撰寫、簡報製作、上台報告、程式開發、美編設計、統整協調」選最接近的類型。",
             "",

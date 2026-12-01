@@ -286,6 +286,7 @@ def render_tasks_tab():
                 if merged != current_tasks:
                     update_tasks(merged, undo_label="AI 拆任務")
                     st.toast("已完成 AI 拆任務")
+                    st.rerun()
         finally:
             st.session_state["tasks_ai_running"] = False
 
@@ -357,19 +358,24 @@ def render_tasks_tab():
 
     start_limit = project_start or date.min
     deadline_limit = project_deadline or date.max
+    editor_data = pd.DataFrame(
+        rows,
+        columns=[
+            "id",
+            "title",
+            "est_hours",
+            "ai",
+            "category",
+            "due_date",
+            "locked",
+        ],
+    )
+    editor_data["due_date"] = pd.to_datetime(
+        editor_data["due_date"],
+        errors="coerce",
+    )
     task_editor = st.data_editor(
-        pd.DataFrame(
-            rows,
-            columns=[
-                "id",
-                "title",
-                "est_hours",
-                "ai",
-                "category",
-                "due_date",
-                "locked",
-            ],
-        ),
+        editor_data,
         column_order=[
             "title",
             "est_hours",
@@ -486,6 +492,7 @@ def render_tasks_tab():
     if updated_tasks != tasks:
         update_tasks(updated_tasks)
         st.toast("已儲存任務")
+        st.rerun()
 
     tasks = st.session_state.get("tasks", [])
     pending_deletions = st.session_state.get("tasks_pending_delete_ids", [])
@@ -529,6 +536,7 @@ def render_tasks_tab():
                     if updated != tasks:
                         update_tasks(updated, undo_label="AI 估計工時")
                         st.toast("已估計待估工時")
+                        st.rerun()
             finally:
                 st.session_state["tasks_ai_running"] = False
 
@@ -574,9 +582,8 @@ def render_tasks_tab():
             if (
                 selected_task.get("est_hours") is None
                 or selected_task.get("status") == "done"
-                or selected_task.get("locked")
             ):
-                st.warning("待估、已完成或固定的任務不能拆分")
+                st.warning("待估或已完成的任務不能拆分")
             else:
                 split_result = split_task(tasks, selected_id, int(parts))
                 if split_result == tasks:
@@ -584,6 +591,7 @@ def render_tasks_tab():
                 else:
                     update_tasks(split_result, undo_label="拆分任務")
                     st.toast("已拆分任務")
+                    st.rerun()
         if all_button_column.button(
             "全員參與",
             key="tasks_copy_for_all",
@@ -600,6 +608,7 @@ def render_tasks_tab():
             else:
                 update_tasks(copied, undo_label="全員參與")
                 st.toast("已建立全員參與任務")
+                st.rerun()
 
     if "tasks_chat_history" not in st.session_state:
         st.session_state["tasks_chat_history"] = []
