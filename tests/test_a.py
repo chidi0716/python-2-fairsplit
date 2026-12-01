@@ -1,11 +1,15 @@
-# A 的驗收案例（負責：A）：案例 6、12、13、14（spec 第 17 節）
+# A 的驗收案例（負責：A）：案例 6、12、13、14、38、39、40、44、47、48（spec 第 17 節）
 # 執行方式：在專案根目錄執行 python -m tests.test_a
-# 案例 12、13 與 14 的畫面部分以手動操作檢查，這裡只測邏輯。
+# 案例 12、13 的畫面部分以手動操作檢查，這裡只測邏輯。
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
-from logic.members import next_member_id, remove_member
+import ui.state
+from logic.export import build_backup, build_chat_context, format_summary, format_week, normalize_data, parse_backup
+from logic.members import next_member_id, parse_member_names, remove_member
 from logic.storage import load_json, save_json
+from ui.state import undo_last, update_tasks
 
 # 測試用的暫存資料夾，測完會刪掉
 TMP_DIR = Path(__file__).parent / "_tmp_test_a"
@@ -71,25 +75,166 @@ def storage_edge_cases():
 
 
 def case_14():
-    """案例 14：刪除組員 m2 後，清除他的指派、鎖定與偏好（畫面上的 capacities 以手動檢查）。"""
+    """案例 14：做過任務的 m2 改為不再參與並保留完成紀錄；沒做過任務的 m3 直接移除。"""
     members = [
-        {"id": "m1", "name": "組員甲", "weekly_hours": 6, "unavailable_dates": []},
-        {"id": "m2", "name": "組員乙", "weekly_hours": 8, "unavailable_dates": []},
+        {"id": "m1", "name": "組員甲", "active": True},
+        {"id": "m2", "name": "組員乙", "active": True},
+        {"id": "m3", "name": "組員丙", "active": True},
     ]
     tasks = [
-        {"id": "T1", "title": "整理需求", "est_hours": 3, "assignee": "m2", "locked": True, "preferred": None},
-        {"id": "T2", "title": "製作簡報", "est_hours": 2, "assignee": "m1", "locked": True, "preferred": "m2"},
+        {"id": "T1", "title": "整理需求", "est_hours": 3, "assignee": "m2", "locked": True, "status": "todo"},
+        {"id": "T2", "title": "製作簡報", "est_hours": 2, "assignee": "m1", "locked": True, "status": "todo"},
+        {"id": "T3", "title": "訪談", "est_hours": 4, "assignee": "m2", "locked": False, "status": "done"},
     ]
-    new_members, new_tasks = remove_member(members, tasks, "m2")
+    members_after_m2, tasks_after_m2 = remove_member(members, tasks, "m2")
+    new_members, new_tasks = remove_member(members_after_m2, tasks_after_m2, "m3")
 
-    check("案例 14 刪除組員：名單不再有 m2", [m.get("id") for m in new_members] == ["m1"])
-    t1, t2 = new_tasks[0], new_tasks[1]
-    check("案例 14 刪除組員：T1 改成未指派並取消鎖定", t1["assignee"] is None and t1["locked"] is False)
-    check("案例 14 刪除組員：T2 的偏好清成 null，其他欄位不變",
-          t2["preferred"] is None and t2["assignee"] == "m1" and t2["locked"] is True)
+    m2 = [member for member in new_members if member["id"] == "m2"]
+    check("案例 14 刪除組員：m2 仍在名單但 active 為 false", len(m2) == 1 and m2[0]["active"] is False)
+    check("案例 14 刪除組員：m3 從名單移除", [m["id"] for m in new_members] == ["m1", "m2"])
+    t1, t2, t3 = new_tasks
+    check("案例 14 刪除組員：T1 改成未指派並取消固定", t1["assignee"] is None and t1["locked"] is False)
+    check("案例 14 刪除組員：T3 已完成，仍屬 m2", t3["assignee"] == "m2" and t3["status"] == "done")
+    check("案例 14 刪除組員：別人的任務不變", t2["assignee"] == "m1" and t2["locked"] is True)
     check("案例 14 刪除組員：不改動傳入的原資料",
-          len(members) == 2 and tasks[0]["assignee"] == "m2" and tasks[0]["locked"] is True
-          and tasks[1]["preferred"] == "m2")
+          len(members) == 3 and members[1]["active"] is True and tasks[0]["assignee"] == "m2")
+
+
+def member_names_cases():
+    """parse_member_names：逗號、頓號、換行分隔，去除空白、重複與已存在的姓名（spec 3.1）。"""
+    result = parse_member_names("小明, 小華、小美\n小明\n\n 阿杰 ，小王", ["阿杰"])
+    check("貼上全組姓名：拆開並去除空白、重複與已存在的姓名", result == ["小明", "小華", "小美", "小王"])
+    check("貼上全組姓名：空字串回傳空 list", parse_member_names("  \n、", []) == [])
+
+
+def case_38():
+    """案例 38：備份後還原內容一字不差；不是備份檔時回傳錯誤訊息。"""
+    project = {"name": "期末報告", "description": "做一個小工具", "start": "2026-11-30", "deadline": "2026-12-27"}
+    members = [{"id": "m1", "name": "小明", "weekly_hours": 6.0, "unavailable_dates": ["2026-12-01"],
+                "active": True, "skills": ["簡報製作"], "joined": None}]
+    tasks = [{"id": "T1", "title": "寫報告", "est_hours": 3.0, "est_source": "ai", "category": "文書撰寫",
+              "due_date": "2026-12-10", "group": None, "assignee": "m1", "locked": True, "status": "doing",
+              "actual_hours": None, "depends_on": []}]
+    data, error = parse_backup(build_backup(project, members, tasks))
+    check("案例 38 備份還原：內容一字不差",
+          error is None and data == {"project": project, "members": members, "tasks": tasks})
+    check("案例 38 備份還原：不是 JSON 時回傳錯誤訊息",
+          parse_backup("不是 JSON") == (None, "這不是 FairSplit 的備份檔"))
+    check("案例 38 備份還原：別的 JSON 也不接受",
+          parse_backup('{"tasks": []}') == (None, "這不是 FairSplit 的備份檔"))
+    check("案例 38 備份還原：備份檔不含 settings 與金鑰",
+          "settings" not in build_backup(project, members, tasks) and "API" not in build_backup(project, members, tasks))
+
+
+def case_39():
+    """案例 39：舊版或少欄位的資料，讀入時補齊並轉成新格式。"""
+    project = {"name": "舊專題", "project_type": "程式專題", "start": "2026-11-23", "deadline": "2026-12-18"}
+    members = [{"id": "m1", "name": "組員甲", "weekly_hours": 0}]
+    tasks = [{"id": "T1", "title": "寫報告", "est_hours": 3, "preferred": "m1"}]
+    new_project, new_members, new_tasks = normalize_data(project, members, tasks)
+
+    check("案例 39 讀檔相容：project_type 被刪除", "project_type" not in new_project)
+    member = new_members[0]
+    check("案例 39 讀檔相容：組員欄位補齊，weekly_hours 0 改為 null",
+          member["weekly_hours"] is None and member["active"] is True and member["skills"] == []
+          and member["joined"] is None and member["unavailable_dates"] == [])
+    task = new_tasks[0]
+    check("案例 39 讀檔相容：任務沒有 preferred，其他欄位為預設值",
+          "preferred" not in task and task["est_hours"] == 3 and task["est_source"] == "manual"
+          and task["category"] is None and task["due_date"] is None and task["group"] is None
+          and task["assignee"] is None and task["locked"] is False and task["status"] == "todo"
+          and task["actual_hours"] is None and task["depends_on"] == [])
+    check("案例 39 讀檔相容：不改動傳入的原資料", "project_type" in project and "preferred" in tasks[0])
+
+    _, _, odd_tasks = normalize_data({}, [], [{"id": "T1", "title": "x", "est_hours": "三小時"}])
+    check("讀檔相容：工時不是數字時改為 null", odd_tasks[0]["est_hours"] is None)
+    odd_project, _, _ = normalize_data({"start": "壞掉", "deadline": None}, [], [])
+    check("讀檔相容：日期壞掉時改用預設值，期間剛好 4 週",
+          format_week(odd_project["start"], odd_project["deadline"], odd_project["start"]) == "第 1 週／共 4 週")
+
+
+def case_40():
+    """案例 40：純文字摘要的預設內容與各勾選項目。"""
+    project = {"name": "期末報告", "start": "2026-11-30", "deadline": "2026-12-18"}
+    members = [
+        {"id": "m1", "name": "小明", "active": True},
+        {"id": "m2", "name": "小華", "active": True},
+        {"id": "m3", "name": "小美", "active": True},
+        {"id": "m4", "name": "阿杰", "active": False},
+    ]
+    tasks = [
+        {"id": "T1", "title": "寫報告", "est_hours": 3, "due_date": "2026-12-10", "assignee": "m1", "status": "done"},
+        {"id": "T2", "title": "做簡報", "est_hours": 2, "due_date": None, "assignee": "m1", "status": "todo"},
+        {"id": "T3", "title": "查資料", "est_hours": 4, "due_date": None, "assignee": "m2", "status": "todo"},
+        {"id": "T4", "title": "測試", "est_hours": 1, "due_date": None, "assignee": None, "status": "todo"},
+    ]
+    capacities = {"m1": 24, "m2": 24, "m3": 24, "m4": 0}
+    text = format_summary(project, members, tasks, capacities, set())
+    check("案例 40 純文字摘要：不勾選時只列誰做什麼",
+          text == "期末報告｜分工（截止 12/18）\n小明：寫報告、做簡報\n小華：查資料\n小美：（目前沒有任務）\n未指派：測試")
+
+    text = format_summary(project, members, tasks, capacities, {"預計工時", "截止日", "目前進度"})
+    check("案例 40 純文字摘要：勾選預計工時、截止日、目前進度",
+          "小明：寫報告（3 小時，12/10 前，已完成）、做簡報（2 小時）" in text)
+    text = format_summary(project, members, tasks, capacities, {"每人合計工時", "可用時數與負載率"})
+    check("案例 40 純文字摘要：勾選每人合計工時、可用時數與負載率",
+          "小明：寫報告、做簡報　共 5 小時　可用 24 小時，負載率 0.21" in text)
+
+    order_tasks = [dict(tasks[1], due_date="2026-12-12"), tasks[0]]
+    check("案例 40 純文字摘要：依截止日排序",
+          "小明：寫報告、做簡報" in format_summary(project, members, order_tasks, capacities, set()))
+
+    group_tasks = tasks + [
+        {"id": "T5", "title": "上台排練（全員）", "est_hours": 1, "group": "T5", "assignee": "m1", "status": "done"},
+        {"id": "T6", "title": "上台排練（全員）", "est_hours": 1, "group": "T5", "assignee": "m2", "status": "todo"},
+    ]
+    text = format_summary(project, members, group_tasks, capacities, {"每人合計工時"})
+    check("案例 40 純文字摘要：全員參與另列一行，仍計入合計",
+          text.endswith("全員：上台排練") and "小明：寫報告、做簡報　共 6 小時" in text)
+
+
+def case_44_48():
+    """案例 44、48：可以復原的寫入，以及一般手動修改會清掉復原紀錄。"""
+    ui.state.st = SimpleNamespace(session_state={"tasks": [{"id": "T1"}], "tasks_version": 0, "undo": None})
+    state = ui.state.st.session_state
+    update_tasks([{"id": "T1", "assignee": "m1"}], undo_label="分配")
+    undo_last()
+    check("案例 44 復原：tasks 回到寫入前，undo 為 None，版本每次加 1",
+          state["tasks"] == [{"id": "T1"}] and state["undo"] is None and state["tasks_version"] == 2)
+
+    update_tasks(["A"], undo_label="分配")
+    update_tasks(["B"])
+    check("案例 48 手動修改清掉復原：第二次寫入後 undo 為 None", state["undo"] is None)
+    undo_last()
+    check("案例 48 手動修改清掉復原：undo_last 不做事", state["tasks"] == ["B"])
+
+
+def case_47():
+    """案例 47：AI 對話的專題背景包含專題、組員、任務 id 與狀態。"""
+    project = {"name": "期末報告", "description": "", "start": "2026-11-30", "deadline": "2026-12-28"}
+    members = [
+        {"id": "m1", "name": "小明", "weekly_hours": 6, "active": True, "skills": ["簡報製作"], "joined": None},
+        {"id": "m2", "name": "小華", "weekly_hours": None, "active": True, "skills": [], "joined": None},
+    ]
+    tasks = [
+        {"id": "T1", "title": "寫報告", "est_hours": 4, "assignee": "m1", "locked": True, "status": "doing"},
+        {"id": "T2", "title": "查資料", "est_hours": None, "assignee": None, "locked": False, "status": "todo"},
+    ]
+    text = build_chat_context(project, members, tasks, {"m1": 24, "m2": 24}, "2026-12-07")
+    expected = ["期末報告", "第 2 週", "小明", "6", "簡報製作", "小華", "以 6 小時估算",
+                "T1", "寫報告", "固定", "進行中", "T2", "查資料", "待估", "尚未指派"]
+    missing = [word for word in expected if word not in text]
+    check("案例 47 對話的專題背景：包含全部需要的內容" + (f"（缺少 {missing}）" if missing else ""), not missing)
+
+
+def week_cases():
+    """format_week：週次算法（spec 4.7）。"""
+    check("週次：第一天是第 1 週", format_week("2026-11-30", "2026-12-27", "2026-11-30") == "第 1 週／共 4 週")
+    check("週次：第 8 天是第 2 週", format_week("2026-11-30", "2026-12-27", "2026-12-07") == "第 2 週／共 4 週")
+    check("週次：29 天的期間共 5 週", format_week("2026-11-30", "2026-12-28", "2026-11-30") == "第 1 週／共 5 週")
+    check("週次：尚未開始與已過截止日",
+          format_week("2026-11-30", "2026-12-27", "2026-11-29") == "尚未開始（共 4 週）"
+          and format_week("2026-11-30", "2026-12-27", "2026-12-28") == "已過截止日")
 
 
 def member_id_cases():
@@ -125,6 +270,13 @@ def main():
         storage_edge_cases()
         case_14()
         member_id_cases()
+        member_names_cases()
+        case_38()
+        case_39()
+        case_40()
+        case_44_48()
+        case_47()
+        week_cases()
     finally:
         remove_tmp_dir()
     if not all(results):

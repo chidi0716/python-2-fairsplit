@@ -200,7 +200,7 @@ def case_1_to_4():
 
 
 def case_9_and_18():
-    """案例 9、18：鎖定與已完成任務保留原指派並計入負載。"""
+    """案例 9、18：固定與已完成任務保留原指派並計入負載。"""
     capacities = {"m1": 10, "m2": 10}
     locked_tasks = [
         {"id": "T1", "est_hours": 5, "assignee": "m2", "locked": True},
@@ -209,7 +209,7 @@ def case_9_and_18():
     ]
     expected = {"T1": "m2", "T2": "m1", "T3": "m1"}
     check(
-        "案例 9 鎖定任務保留並計入負載",
+        "案例 9 固定任務保留並計入負載",
         assign_tasks(locked_tasks, capacities) == expected,
     )
 
@@ -309,7 +309,7 @@ def case_26_to_28():
 
 
 def case_15_ai_task_merge():
-    """案例 15：保留鎖定任務，替換其他任務並補上 AI 任務欄位。"""
+    """案例 15：保留固定任務，替換其他任務並補上 AI 任務欄位。"""
     existing_tasks = [
         {
             "id": "T1",
@@ -377,7 +377,7 @@ def case_15_ai_task_merge():
             "category": None,
         },
     ]
-    check("案例 15 保留鎖定任務、移除未鎖定任務並新增 T3、T4", merged_tasks == expected_tasks)
+    check("案例 15 保留固定任務、移除未固定任務並新增 T3、T4", merged_tasks == expected_tasks)
     check("案例 15 不修改原任務資料", existing_tasks[1]["title"] == "要被取代的任務")
 
     completed_and_replaced = [
