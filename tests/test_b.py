@@ -2,7 +2,7 @@
 # 規格：docs/spec.md 第 16 節，函式名稱、參數與回傳型別須完全一致。
 import sys
 
-from logic.capacity import calc_capacity, count_available_days
+from logic.capacity import calc_capacity, count_available_days, effective_hours
 from logic.planner import (
     assign_tasks,
     pick_member,
@@ -10,7 +10,12 @@ from logic.planner import (
     sort_tasks,
     topo_order,
 )
-from logic.task_ops import merge_ai_tasks, next_task_id, split_task
+from logic.task_ops import (
+    copy_task_for_all,
+    merge_ai_tasks,
+    next_task_id,
+    split_task,
+)
 
 
 results = []
@@ -64,6 +69,64 @@ def case_7():
     )
 
 
+def case_24_effective_hours():
+    """案例 24：依 active 與填寫狀況推算有效每週時數。"""
+    members_a = [
+        {"id": "m1", "weekly_hours": 8, "active": True},
+        {"id": "m2", "weekly_hours": 4, "active": True},
+        {"id": "m3", "weekly_hours": None, "active": True},
+    ]
+    members_b = [
+        {"id": "m1", "weekly_hours": 6, "active": True},
+        {"id": "m2", "weekly_hours": None, "active": True},
+        {"id": "m3", "weekly_hours": 4, "active": False},
+    ]
+    members_c = [
+        {"id": "m1", "weekly_hours": None, "active": True},
+        {"id": "m2", "weekly_hours": None, "active": True},
+    ]
+    check(
+        "案例 24 有填時數者的平均補給未填的 active 組員",
+        effective_hours(members_a) == {"m1": 8, "m2": 4, "m3": 6},
+    )
+    check(
+        "案例 24 inactive 組員為 0，平均只計 active 組員",
+        effective_hours(members_b) == {"m1": 6, "m2": 6, "m3": 0},
+    )
+    check(
+        "案例 24 全部未填時使用預設每週 6 小時",
+        effective_hours(members_c) == {"m1": 6, "m2": 6},
+    )
+
+
+def case_25_joined_capacity():
+    """案例 25：可用工時起點取起始日與加入日較晚者。"""
+    period_start = "2026-11-30"
+    deadline = "2026-12-13"
+    joined_late = {
+        "weekly_hours": 7,
+        "unavailable_dates": [],
+        "joined": "2026-12-07",
+    }
+    joined_early = {
+        "weekly_hours": 7,
+        "unavailable_dates": [],
+        "joined": "2026-11-01",
+    }
+    joined_null = {"weekly_hours": 7, "unavailable_dates": [], "joined": None}
+    check("案例 25 加入日晚於起始日時只計加入日起的 7 天", calc_capacity(joined_late, period_start, deadline) == 7)
+    check("案例 25 加入日早於起始日時仍計 14 天", calc_capacity(joined_early, period_start, deadline) == 14)
+    check("案例 25 joined 為 null 時計完整 14 天", calc_capacity(joined_null, period_start, deadline) == 14)
+    check(
+        "joined 晚於 deadline 時容量為 0，weekly_hours 為 null 不當掉",
+        calc_capacity(
+            {"weekly_hours": None, "joined": "2026-12-14"},
+            period_start,
+            deadline,
+        ) == 0,
+    )
+
+
 def case_1_to_4():
     """案例 1 至 4：檢查不同工時、零可用與超載時的分配。"""
     equal_capacities = {"m1": 10, "m2": 10}
@@ -96,6 +159,7 @@ def case_1_to_4():
             {"id": "T1", "est_hours": 2},
             {"m1": 0, "m2": 2},
             {"m1": 5, "m2": 10},
+            {},
         ) == "m2",
     )
 
@@ -136,7 +200,7 @@ def case_1_to_4():
 
 
 def case_9_and_18():
-    """案例 9、18：鎖定與已完成任務保留原指派並計入負載。"""
+    """案例 9、18：固定與已完成任務保留原指派並計入負載。"""
     capacities = {"m1": 10, "m2": 10}
     locked_tasks = [
         {"id": "T1", "est_hours": 5, "assignee": "m2", "locked": True},
@@ -145,7 +209,7 @@ def case_9_and_18():
     ]
     expected = {"T1": "m2", "T2": "m1", "T3": "m1"}
     check(
-        "案例 9 鎖定任務保留並計入負載",
+        "案例 9 固定任務保留並計入負載",
         assign_tasks(locked_tasks, capacities) == expected,
     )
 
@@ -161,29 +225,91 @@ def case_9_and_18():
 
 
 def case_20_and_21():
-    """案例 20、21：只在新負載率符合容差時採用偏好負責人。"""
-    preferred_within_tolerance = [
-        {"id": "T1", "est_hours": 4, "preferred": "m2"},
+    """案例 20、21：依組員擅長項目判斷是否採用擅長者。"""
+    skill_within_tolerance = [
+        {"id": "T1", "est_hours": 4, "category": "簡報製作"},
         {"id": "T2", "est_hours": 3},
     ]
     check(
-        "案例 20 採用容差內的偏好負責人",
-        assign_tasks(preferred_within_tolerance, {"m1": 10, "m2": 10})
+        "案例 20 採用容差內的擅長組員",
+        assign_tasks(
+            skill_within_tolerance,
+            {"m1": 10, "m2": 10},
+            {"m1": [], "m2": ["簡報製作"]},
+        )
         == {"T1": "m2", "T2": "m1"},
     )
 
-    preferred_over_tolerance = [
-        {"id": "T1", "est_hours": 8, "preferred": "m2"},
+    skill_over_tolerance = [
+        {"id": "T1", "est_hours": 8, "category": "程式開發"},
     ]
     check(
-        "案例 21 不採用超過容差的偏好負責人",
-        assign_tasks(preferred_over_tolerance, {"m1": 10, "m2": 5})
+        "案例 21 不採用超過容差的擅長組員",
+        assign_tasks(
+            skill_over_tolerance,
+            {"m1": 10, "m2": 5},
+            {"m1": [], "m2": ["程式開發"]},
+        )
         == {"T1": "m1"},
     )
 
 
+def case_26_to_28():
+    """案例 26–28：擅長者選擇、只分配未指派任務與待估任務。"""
+    skill_tasks = [
+        {
+            "id": "T1",
+            "est_hours": 2,
+            "category": "簡報製作",
+            "assignee": "m2",
+            "locked": True,
+        },
+        {"id": "T2", "est_hours": 3, "category": "簡報製作"},
+    ]
+    check(
+        "案例 26 擅長者中選負載率最低的 m3",
+        assign_tasks(
+            skill_tasks,
+            {"m1": 10, "m2": 10, "m3": 10},
+            {"m1": [], "m2": ["簡報製作"], "m3": ["簡報製作"]},
+        ) == {"T1": "m2", "T2": "m3"},
+    )
+
+    assigned_tasks = [
+        {"id": "T1", "est_hours": 5, "assignee": "m2"},
+        {"id": "T2", "est_hours": 4, "assignee": None},
+    ]
+    check(
+        "案例 27 only_unassigned 固定已有負責人的任務",
+        assign_tasks(
+            assigned_tasks,
+            {"m1": 10, "m2": 10},
+            only_unassigned=True,
+        ) == {"T1": "m2", "T2": "m1"},
+    )
+    check(
+        "案例 27 一般分配可重新分配未固定任務",
+        assign_tasks(assigned_tasks, {"m1": 10, "m2": 10})
+        == {"T1": "m1", "T2": "m2"},
+    )
+
+    estimated_tasks = [
+        {"id": "T1", "est_hours": None},
+        {"id": "T2", "est_hours": 3},
+    ]
+    check(
+        "案例 28 待估任務不分配，已估任務正常分配",
+        assign_tasks(estimated_tasks, {"m1": 10}) == {"T2": "m1"},
+    )
+    check(
+        "案例 28 待估工時排序有防護且負載為 3/10",
+        [task["id"] for task in sort_tasks(estimated_tasks)] == ["T2", "T1"]
+        and (estimated_tasks[1]["est_hours"] / 10) == 0.3,
+    )
+
+
 def case_15_ai_task_merge():
-    """案例 15：保留鎖定任務，替換其他任務並補上 AI 任務欄位。"""
+    """案例 15：保留固定任務，替換其他任務並補上 AI 任務欄位。"""
     existing_tasks = [
         {
             "id": "T1",
@@ -192,9 +318,11 @@ def case_15_ai_task_merge():
             "est_source": "manual",
             "assignee": "m1",
             "locked": True,
-            "preferred": "m1",
             "status": "todo",
             "actual_hours": None,
+            "category": None,
+            "due_date": None,
+            "group": None,
             "depends_on": [],
         },
         {
@@ -204,9 +332,11 @@ def case_15_ai_task_merge():
             "est_source": "manual",
             "assignee": None,
             "locked": False,
-            "preferred": None,
             "status": "todo",
             "actual_hours": None,
+            "category": None,
+            "due_date": None,
+            "group": None,
             "depends_on": [],
         },
     ]
@@ -225,10 +355,12 @@ def case_15_ai_task_merge():
             "est_source": "ai",
             "assignee": None,
             "locked": False,
-            "preferred": None,
             "status": "todo",
             "actual_hours": None,
+            "due_date": None,
+            "group": None,
             "depends_on": [],
+            "category": None,
         },
         {
             "id": "T4",
@@ -237,13 +369,15 @@ def case_15_ai_task_merge():
             "est_source": "ai",
             "assignee": None,
             "locked": False,
-            "preferred": None,
             "status": "todo",
             "actual_hours": None,
+            "due_date": None,
+            "group": None,
             "depends_on": [],
+            "category": None,
         },
     ]
-    check("案例 15 保留鎖定任務、移除未鎖定任務並新增 T3、T4", merged_tasks == expected_tasks)
+    check("案例 15 保留固定任務、移除未固定任務並新增 T3、T4", merged_tasks == expected_tasks)
     check("案例 15 不修改原任務資料", existing_tasks[1]["title"] == "要被取代的任務")
 
     completed_and_replaced = [
@@ -259,6 +393,17 @@ def case_15_ai_task_merge():
         [task["id"] for task in merged_with_completed] == ["T2", "T11"]
         and merged_with_completed[0]["status"] == "done",
     )
+    add_mode = merge_ai_tasks(
+        existing_tasks,
+        [{"title": "補充任務", "est_hours": 1, "category": "資料蒐集"}],
+        mode="add",
+    )
+    check(
+        "案例 31 add 模式保留全部舊任務並附上 AI 任務類型",
+        [task["id"] for task in add_mode] == ["T1", "T2", "T3"]
+        and add_mode[2]["category"] == "資料蒐集"
+        and "preferred" not in add_mode[2],
+    )
 
     check("案例 15 新任務 id 從 T3 接續", next_task_id(existing_tasks) == "T3")
     check("空任務清單的第一個 id 為 T1", next_task_id([]) == "T1")
@@ -271,8 +416,8 @@ def case_15_ai_task_merge():
     check("任務 id 依最大數字編號接續", next_task_id(tasks_with_gaps) == "T11")
 
 
-def case_19_split_task():
-    """案例 19：拆分任務並確認小於 1 小時的任務不拆分。"""
+def case_19_and_29_split_task():
+    """案例 19、29：依份數拆分工時、名稱與協作群組。"""
     tasks = [
         {
             "id": "T1",
@@ -281,9 +426,11 @@ def case_19_split_task():
             "est_source": "manual",
             "assignee": "m1",
             "locked": True,
-            "preferred": "m1",
             "status": "doing",
             "actual_hours": 1.5,
+            "category": "文書撰寫",
+            "due_date": "2026-12-10",
+            "group": None,
             "depends_on": [],
         },
         {
@@ -293,9 +440,11 @@ def case_19_split_task():
             "est_source": "manual",
             "assignee": None,
             "locked": False,
-            "preferred": None,
             "status": "todo",
             "actual_hours": None,
+            "category": "資料蒐集",
+            "due_date": None,
+            "group": None,
             "depends_on": [],
         },
     ]
@@ -304,22 +453,25 @@ def case_19_split_task():
     first_task = split_tasks[0]
     second_task = split_tasks[2]
     check(
-        "案例 19 原任務改名、工時減半並保留負責人與鎖定",
-        first_task["title"] == "寫報告（1）"
+        "案例 19 原任務名稱、工時及負責人狀態正確",
+        first_task["title"] == "寫報告（1/2）"
         and first_task["est_hours"] == 2.5
         and first_task["assignee"] == "m1"
         and first_task["locked"] is True
-        and first_task["preferred"] == "m1",
+        and first_task["group"] == "T1",
     )
     check(
-        "案例 19 新任務使用下一個 id、剩餘工時且未指派未鎖定",
+        "案例 19 新任務名稱、id、工時及協作欄位正確",
         second_task["id"] == "T3"
-        and second_task["title"] == "寫報告（2）"
+        and second_task["title"] == "寫報告（2/2）"
         and second_task["est_hours"] == 2.5
         and second_task["assignee"] is None
         and second_task["locked"] is False
         and second_task["status"] == "todo"
-        and second_task["actual_hours"] is None,
+        and second_task["actual_hours"] is None
+        and second_task["group"] == "T1"
+        and second_task["category"] == "文書撰寫"
+        and second_task["due_date"] == "2026-12-10",
     )
     check("拆分不修改傳入的任務", tasks[0]["title"] == "寫報告" and tasks[0]["est_hours"] == 5)
 
@@ -352,6 +504,81 @@ def case_19_split_task():
         "29 字名稱拆分後兩個名稱都不超過 30 字",
         len(long_title_result[0]["title"]) <= 30
         and len(long_title_result[1]["title"]) <= 30,
+    )
+
+    three_parts = split_task(
+        [{"id": "T1", "title": "訪談", "est_hours": 6, "assignee": "m1"}],
+        "T1",
+        3,
+    )
+    check(
+        "案例 29 拆三份工時、名稱與 group 正確",
+        [(task["id"], task["title"], task["est_hours"], task["group"])
+         for task in three_parts]
+        == [
+            ("T1", "訪談（1/3）", 2, "T1"),
+            ("T2", "訪談（2/3）", 2, "T1"),
+            ("T3", "訪談（3/3）", 2, "T1"),
+        ]
+        and three_parts[0]["assignee"] == "m1"
+        and three_parts[1]["assignee"] is None
+        and three_parts[2]["locked"] is False,
+    )
+    five_hours = split_task(
+        [{"id": "T1", "title": "報告", "est_hours": 5}],
+        "T1",
+        3,
+    )
+    check(
+        "案例 29 拆三份時後兩份無條件捨去至 0.5 小時",
+        [task["est_hours"] for task in five_hours] == [2, 1.5, 1.5],
+    )
+
+
+def case_30_copy_task_for_all():
+    """案例 30：為全員建立固定且同工時的協作任務。"""
+    tasks = [
+        {
+            "id": "T1",
+            "title": "上台排練",
+            "est_hours": 1,
+            "est_source": "manual",
+            "category": "上台報告",
+            "due_date": "2026-12-18",
+            "group": None,
+            "assignee": None,
+            "locked": False,
+            "status": "todo",
+            "actual_hours": None,
+            "depends_on": [],
+        }
+    ]
+    copied = copy_task_for_all(tasks, "T1", ["m1", "m2"])
+    check(
+        "案例 30 原任務與新增任務都指派、固定並屬同一 group",
+        [
+            (
+                task["id"],
+                task["title"],
+                task["est_hours"],
+                task["assignee"],
+                task["locked"],
+                task["group"],
+            )
+            for task in copied
+        ]
+        == [
+            ("T1", "上台排練（全員）", 1, "m1", True, "T1"),
+            ("T2", "上台排練（全員）", 1, "m2", True, "T1"),
+        ]
+        and copied[1]["category"] == "上台報告"
+        and copied[1]["due_date"] == "2026-12-18"
+        and copied[1]["status"] == "todo"
+        and copied[1]["actual_hours"] is None,
+    )
+    check(
+        "全員參與不修改傳入的任務",
+        tasks[0]["title"] == "上台排練" and tasks[0]["assignee"] is None,
     )
 
 
@@ -393,56 +620,66 @@ def case_22_topo_order():
     )
 
 
-def case_reassign_unfinished():
-    """第二版：只建議重排未完成且未鎖定任務。"""
+def case_32_to_34_reassign_unfinished():
+    """案例 32–34：依總負擔與剩餘容量執行最少變動重排。"""
     members = [
-        {
-            "id": "m1",
-            "weekly_hours": 7,
-            "unavailable_dates": ["2026-11-25"],
-        },
-        {"id": "m2", "weekly_hours": 14, "unavailable_dates": []},
+        {"id": "m1", "weekly_hours": 7, "unavailable_dates": [], "joined": None},
+        {"id": "m2", "weekly_hours": 7, "unavailable_dates": [], "joined": None},
+        {"id": "m3", "weekly_hours": 7, "unavailable_dates": [], "joined": None},
     ]
     tasks = [
-        {"id": "T1", "est_hours": 4, "status": "todo"},
-        {"id": "T2", "est_hours": 2, "status": "doing"},
         {
-            "id": "T3",
-            "est_hours": 10,
-            "status": "todo",
-            "locked": True,
-            "assignee": "m2",
+            "id": "T1",
+            "est_hours": 4,
+            "actual_hours": 6,
+            "status": "done",
+            "assignee": "m1",
         },
-        {"id": "T4", "est_hours": 20, "status": "done", "assignee": "m1"},
+        {"id": "T2", "est_hours": 10, "status": "todo", "assignee": "m1"},
+        {"id": "T3", "est_hours": 6, "status": "todo", "assignee": "m1"},
+        {"id": "T4", "est_hours": 8, "status": "doing", "assignee": "m2"},
+        {"id": "T5", "est_hours": 4, "status": "todo", "assignee": "m3"},
+        {"id": "T6", "est_hours": 2, "status": "todo", "assignee": "m2"},
     ]
     check(
-        "重排建議以鎖定任務計入負載，排除已完成與鎖定任務",
-        reassign_unfinished(tasks, members, "2026-11-23", "2026-12-18")
-        == {"T1": "m1", "T2": "m2"},
+        "案例 32 移動符合超出量的最小任務至容量足夠者",
+        reassign_unfinished(
+            tasks,
+            members,
+            "2026-11-23",
+            "2026-11-30",
+            "2026-12-13",
+        ) == {"T3": "m3"},
     )
 
-    unavailable_changes_capacity = [
-        {"id": "m1", "weekly_hours": 7, "unavailable_dates": ["2026-12-10"]},
-        {"id": "m2", "weekly_hours": 7, "unavailable_dates": []},
+    impossible_tasks = [
+        {"id": "T1", "est_hours": 20, "status": "todo", "assignee": "m1"},
+        {"id": "T2", "est_hours": 14, "status": "todo", "assignee": "m2"},
     ]
     check(
-        "重排容量依 today 至 deadline 的不可用日期調整",
+        "案例 33 沒有接手容量時不產生重排建議",
         reassign_unfinished(
-            [{"id": "T1", "est_hours": 1, "status": "todo"}],
-            unavailable_changes_capacity,
+            impossible_tasks,
+            members[:2],
             "2026-11-23",
-            "2026-12-18",
-        ) == {"T1": "m2"},
-    )
-
-    check(
-        "沒有正數剩餘可用工時時不提供重排建議",
-        reassign_unfinished(
-            [{"id": "T1", "est_hours": 1, "status": "todo"}],
-            [{"id": "m1", "weekly_hours": 0, "unavailable_dates": []}],
-            "2026-11-23",
-            "2026-12-18",
+            "2026-11-30",
+            "2026-12-13",
         ) == {},
+    )
+
+    unassigned_tasks = [
+        {"id": "T1", "est_hours": 4, "status": "todo", "assignee": "m1"},
+        {"id": "T2", "est_hours": 3, "status": "todo", "assignee": None},
+    ]
+    check(
+        "案例 34 將未指派任務交給總負擔率較低者",
+        reassign_unfinished(
+            unassigned_tasks,
+            members[:2],
+            "2026-11-23",
+            "2026-11-30",
+            "2026-12-13",
+        ) == {"T2": "m2"},
     )
 
 
@@ -453,13 +690,17 @@ def main():
     """
     print("== B 的驗收案例 ==")
     case_7()
+    case_24_effective_hours()
+    case_25_joined_capacity()
     case_1_to_4()
     case_9_and_18()
     case_20_and_21()
+    case_26_to_28()
     case_15_ai_task_merge()
-    case_19_split_task()
+    case_19_and_29_split_task()
+    case_30_copy_task_for_all()
     case_22_topo_order()
-    case_reassign_unfinished()
+    case_32_to_34_reassign_unfinished()
     if not all(results):
         sys.exit(1)
 

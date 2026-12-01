@@ -22,59 +22,82 @@ def next_task_id(tasks):
 
 
 def split_task(tasks, task_id, parts=2):
-    # v2.0 空殼：parts 先收下，目前固定拆兩份，由 B 依 spec 4.6 實作
-    """把任務拆成兩份（spec 4.6）。
-    輸入：tasks 任務 list[dict]；task_id 任務 id str
+    """把任務依指定份數拆分（spec 4.6）。
+    輸入：tasks 任務 list[dict]；task_id 任務 id str；parts 拆分份數 int
     輸出：拆分後的新 list[dict]
     """
-    new_tasks = []
     task_to_split = None
-
     for task in tasks:
-        new_task = dict(task)
-        new_tasks.append(new_task)
         if task["id"] == task_id:
             task_to_split = task
-
-    if task_to_split is None or task_to_split["est_hours"] < 1:
-        return new_tasks
-
-    original_hours = task_to_split["est_hours"]
-    half_hours = original_hours / 2
-    first_task_hours = math.ceil(half_hours / 0.5) * 0.5
-    title = task_to_split["title"]
-    if len(title) > 27:
-        title = title[:27]
-
-    for task in new_tasks:
-        if task["id"] == task_id:
-            task["title"] = title + "（1）"
-            task["est_hours"] = first_task_hours
             break
 
-    second_task = dict(task_to_split)
-    second_task["id"] = next_task_id(tasks)
-    second_task["title"] = title + "（2）"
-    second_task["est_hours"] = original_hours - first_task_hours
-    second_task["assignee"] = None
-    second_task["locked"] = False
-    second_task["status"] = "todo"
-    second_task["actual_hours"] = None
-    new_tasks.append(second_task)
+    if (
+        task_to_split is None
+        or not isinstance(parts, int)
+        or parts < 2
+        or task_to_split.get("est_hours") is None
+    ):
+        return [dict(task) for task in tasks]
+
+    original_hours = task_to_split["est_hours"]
+    each_later_part = math.floor(original_hours / parts * 2) / 2
+    first_part_hours = original_hours - each_later_part * (parts - 1)
+    if first_part_hours < 0.5 or each_later_part < 0.5:
+        return tasks
+
+    new_tasks = [dict(task) for task in tasks]
+    split_task_index = next(
+        index for index, task in enumerate(new_tasks) if task["id"] == task_id
+    )
+    group_id = task_to_split["id"]
+    first_task = new_tasks[split_task_index]
+    first_task["title"] = _split_title(task_to_split["title"], 1, parts)
+    first_task["est_hours"] = first_part_hours
+    first_task["group"] = group_id
+
+    for part_number in range(2, parts + 1):
+        new_task = dict(task_to_split)
+        new_task["id"] = next_task_id(new_tasks)
+        new_task["title"] = _split_title(
+            task_to_split["title"],
+            part_number,
+            parts,
+        )
+        new_task["est_hours"] = each_later_part
+        new_task["assignee"] = None
+        new_task["locked"] = False
+        new_task["status"] = "todo"
+        new_task["actual_hours"] = None
+        new_task["group"] = group_id
+        new_tasks.append(new_task)
 
     return new_tasks
 
 
+def _split_title(title, part_number, parts):
+    """產生不超過 30 字的拆分任務名稱。"""
+    suffix = f"（{part_number}/{parts}）"
+    available_title_length = max(0, 30 - len(suffix))
+    return title[:available_title_length] + suffix
+
+
 def merge_ai_tasks(existing, ai_tasks, mode="replace"):
-    # v2.0 空殼：mode 先收下，目前一律為 "replace"，由 B 依 spec 16.1 實作
     """把 AI 拆出的任務併入現有任務（spec 5.4、案例 15）。
-    輸入：existing 現有任務 list[dict]；ai_tasks 只含 title、est_hours 的合法任務 list[dict]
-    輸出：新 list[dict]：保留鎖定或已完成的任務，刪除其他現有任務，AI 任務補齊欄位
+    輸入：existing 現有任務 list[dict]；ai_tasks 合法任務 list[dict]；mode 合併模式
+    輸出：新 list[dict]，AI 任務依 spec 5.4 補齊欄位
     """
+    if mode not in ("replace", "add"):
+        raise ValueError("mode 必須是 'replace' 或 'add'")
+
     merged_tasks = []
 
     for task in existing:
-        if task.get("locked", False) or task.get("status") == "done":
+        if (
+            mode == "add"
+            or task.get("locked", False)
+            or task.get("status") == "done"
+        ):
             merged_tasks.append(dict(task))
 
     next_id_number = int(next_task_id(existing)[1:])
@@ -87,10 +110,12 @@ def merge_ai_tasks(existing, ai_tasks, mode="replace"):
             "est_source": "ai",
             "assignee": None,
             "locked": False,
-            "preferred": None,
             "status": "todo",
             "actual_hours": None,
+            "due_date": None,
+            "group": None,
             "depends_on": [],
+            "category": ai_task.get("category"),
         }
         merged_tasks.append(merged_task)
         next_id_number += 1
@@ -98,11 +123,39 @@ def merge_ai_tasks(existing, ai_tasks, mode="replace"):
     return merged_tasks
 
 
-# ---------- v2.0 空殼（B 實作，spec 4.6、16.1） ----------
-
 def copy_task_for_all(tasks, task_id, member_ids):
-    """（v2.0 空殼）全員參與：每位組員各一份同樣的任務（spec 4.6）。
+    """複製任務給所有組員並固定每份任務（spec 4.6）。
     輸入：tasks 任務 list[dict]；task_id 任務 id str；member_ids 組員 id list
     輸出：新的 list[dict]
     """
-    return list(tasks)
+    task_to_copy = None
+    task_index = None
+    for index, task in enumerate(tasks):
+        if task["id"] == task_id:
+            task_to_copy = task
+            task_index = index
+            break
+
+    if task_to_copy is None or not member_ids:
+        return [dict(task) for task in tasks]
+
+    copied_tasks = [dict(task) for task in tasks]
+    group_id = task_to_copy["id"]
+    original_task = copied_tasks[task_index]
+    original_task["title"] = task_to_copy["title"] + "（全員）"
+    original_task["assignee"] = member_ids[0]
+    original_task["locked"] = True
+    original_task["group"] = group_id
+
+    for member_id in member_ids[1:]:
+        new_task = dict(task_to_copy)
+        new_task["id"] = next_task_id(copied_tasks)
+        new_task["title"] = task_to_copy["title"] + "（全員）"
+        new_task["assignee"] = member_id
+        new_task["locked"] = True
+        new_task["status"] = "todo"
+        new_task["actual_hours"] = None
+        new_task["group"] = group_id
+        copied_tasks.append(new_task)
+
+    return copied_tasks

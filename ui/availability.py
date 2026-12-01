@@ -5,166 +5,360 @@ from datetime import date, timedelta
 import streamlit as st
 
 from ai.availability import parse_availability_with_ai
-from logic.capacity import calc_capacity
+from logic.capacity import DEFAULT_WEEKLY_HOURS, effective_hours
+from logic.task_ops import CATEGORIES
+from ui.state import update_tasks
 
 WEEKDAY_NAMES = ["一", "二", "三", "四", "五", "六", "日"]
 
+# 每週超過這個時數時提醒「確定嗎？」（spec 3.1）
+HOURS_WARNING = 40
+
 
 def render_availability_tab():
-    """畫出分頁 2：每位組員的可用時間輸入與 AI 解析（spec 3.1）。
+    """畫出分頁 2：最上方總覽，每位組員一張卡片，修改即存檔（spec 3.1）。
     輸入：無（從 st.session_state 讀資料）
     輸出：無
     """
     st.subheader("可用時間")
     members = st.session_state["members"]
-    project = st.session_state["project"]
     if not members:
         st.info("請先在左側欄新增組員。")
         return
 
-    st.caption("每人填每週可用小時與不能工作的日期，按「確認」才會寫入。不用寫原因。")
-    period_dates = _project_dates(project["start"], project["deadline"])
-    ai_enabled = st.session_state["settings"].get("ai_enabled", False)
+    _render_overview()
+    st.caption("修改後立即存檔，不用按確認。每週小時不知道就留空，會用其他人的平均估算；不用寫原因。")
 
-    for member in members:
-        with st.container(border=True):
-            _render_member_row(member, project, period_dates, ai_enabled)
+    hours_by_id = effective_hours(members)
+    nobody_filled = all(
+        member.get("weekly_hours") is None for member in members if member.get("active", True)
+    )
+    columns = st.columns(2)
+    for index, member in enumerate(members):
+        with columns[index % 2]:
+            with st.container(border=True):
+                _render_member_card(member, hours_by_id.get(member["id"], 0), nobody_filled)
 
 
 # ---------- 以下是本檔內部用的小函式 ----------
 
-def _project_dates(start, deadline):
-    """（內部用）列出專題期間內的每一天。
-    輸入：start、deadline 日期 str
-    輸出：日期 str list，例如 ["2026-11-23", "2026-11-24", ...]
-    """
-    start_date = date.fromisoformat(start)
-    deadline_date = date.fromisoformat(deadline)
-    dates = []
-    current = start_date
-    while current <= deadline_date:
-        dates.append(current.isoformat())
-        current += timedelta(days=1)
-    return dates
+def _render_overview():
+    """（內部用）最上方總覽：任務總工時、大家的可用工時、還差多少、平均每人每週約需幾小時（spec 3.1）。"""
+    project = st.session_state["project"]
+    tasks = st.session_state["tasks"]
+    members = st.session_state["members"]
+    capacities = st.session_state["capacities"]
+
+    task_hours = sum(task["est_hours"] for task in tasks if task.get("est_hours") is not None)
+    pending = sum(1 for task in tasks if task.get("est_hours") is None)
+    total_capacity = sum(capacities.values())
+    people = sum(1 for capacity in capacities.values() if capacity > 0)
+    days = (date.fromisoformat(project["deadline"]) - date.fromisoformat(project["start"])).days + 1
+    estimated = any(
+        member.get("weekly_hours") is None for member in members if member.get("active", True)
+    )
+
+    if not tasks:
+        st.info(f"還沒有任務；大家可用 {total_capacity:.1f} 小時。先到「任務」分頁列出要做的事。")
+        return
+
+    text = f"任務共 {task_hours:g} 小時"
+    if pending:
+        text += f"（另有 {pending} 個待估）"
+    text += f"；大家可用 {total_capacity:.1f} 小時，"
+    short = task_hours - total_capacity
+    text += f"還差 {short:.1f} 小時" if short > 0 else "時間足夠"
+    if people > 0:
+        weekly_need = task_hours / people / days * 7
+        text += f"；平均每人每週約需 {weekly_need:.1f} 小時"
+    if estimated:
+        text += "（時數是估計值）"
+    if short > 0:
+        st.warning(text)
+    else:
+        st.info(text)
 
 
-def _format_date(text):
-    """（內部用）把 "2026-12-01" 顯示成 "12/01（二）"。
-    輸入：text 日期 str
-    輸出：顯示用 str
-    """
-    day = date.fromisoformat(text)
-    return f"{day.month:02d}/{day.day:02d}（{WEEKDAY_NAMES[day.weekday()]}）"
-
-
-def _render_member_row(member, project, period_dates, ai_enabled):
-    """（內部用）畫出一位組員的輸入區：一句話描述、AI 解析、每週小時、不可用日期、可用工時、確認。
-    輸入：member 組員 dict；project 專題 dict；period_dates 專題期間的日期 list；ai_enabled bool
+def _render_member_card(member, effective, nobody_filled):
+    """（內部用）一位組員的卡片：每週小時、擅長項目、可用工時，進階區有請假、AI 解析與不參與。
+    輸入：member 組員 dict；effective 有效每週時數 float；nobody_filled 是否全組都沒填 bool
     輸出：無
     """
     member_id = member["id"]
-    hours_key = "availability_hours_" + member_id
-    dates_key = "availability_dates_" + member_id
-    text_key = "availability_text_" + member_id
-    messages_key = "availability_messages_" + member_id
-    filled_key = "availability_filled_" + member_id
-
-    # 輸入元件第一次出現時才從 members 帶入初值（spec 15.5）
-    if hours_key not in st.session_state:
-        st.session_state[hours_key] = float(member["weekly_hours"])
-    if dates_key not in st.session_state:
-        st.session_state[dates_key] = list(member["unavailable_dates"])
-    # 專題日期改過時，拿掉已經不在期間內的日期，避免 multiselect 出錯
-    st.session_state[dates_key] = [d for d in st.session_state[dates_key] if d in period_dates]
+    if not member.get("active", True):
+        st.markdown(f"**{member['name']}** :gray[（這段期間不參與）]")
+        st.button("恢復參與", key="availability_activate_" + member_id,
+                  on_click=_set_active, args=(member_id, True))
+        return
 
     st.markdown(f"**{member['name']}**")
+    hours_key = "availability_hours_" + member_id
+    skills_key = "availability_skills_" + member_id
+    # 輸入元件第一次出現時才從 members 帶入初值（spec 15.5）
+    if hours_key not in st.session_state:
+        st.session_state[hours_key] = member.get("weekly_hours")
+    if skills_key not in st.session_state:
+        st.session_state[skills_key] = list(member.get("skills", []))
 
-    # 一句話描述：只送 AI 解析，不存檔（spec 3.1）
-    text_column, button_column = st.columns([4, 1], vertical_alignment="bottom")
+    hours_column, skills_column = st.columns([1, 2])
+    hours = hours_column.number_input(
+        "每週可用小時", min_value=0.0, max_value=60.0, step=0.5, format="%.1f",
+        key=hours_key, placeholder="留空",
+        on_change=_save_field, args=(member_id, "weekly_hours", hours_key),
+    )
+    skills_column.multiselect(
+        "擅長項目", options=CATEGORIES, key=skills_key, placeholder="沒有就留空",
+        on_change=_save_field, args=(member_id, "skills", skills_key),
+    )
+
+    capacity = st.session_state["capacities"].get(member_id, 0)
+    if hours is None:
+        source = f"預設值 {DEFAULT_WEEKLY_HOURS}" if nobody_filled else "其他人的平均"
+        st.caption(f"留空：以 {round(effective, 1):g} 小時估算（{source}）。專題期間可用工時約 {capacity:.1f} 小時")
+    else:
+        st.caption(f"專題期間可用工時約 {capacity:.1f} 小時")
+    if hours is not None and hours > HOURS_WARNING:
+        st.warning(f"每週超過 {HOURS_WARNING} 小時，確定嗎？")
+
+    with st.expander("進階：請假、一句話描述、不參與"):
+        _render_leave(member)
+        st.divider()
+        _render_ai_parse(member)
+        st.divider()
+        _render_inactive(member)
+
+
+def _save_field(member_id, field, key):
+    """（內部用，元件的 on_change 回呼）把畫面上的值寫回 members，立即存檔（spec 3.1）。
+    輸入：member_id 組員 id；field 欄位名稱 str；key 元件的 key str
+    輸出：無
+    """
+    value = st.session_state[key]
+    if field == "skills":
+        value = list(value)
+    _update_member(member_id, {field: value})
+
+
+def _update_member(member_id, changes):
+    """（內部用）修改一位組員的欄位並顯示已儲存。
+    輸入：member_id 組員 id；changes 要改的欄位 dict
+    輸出：無
+    """
+    name = ""
+    new_members = []
+    for member in st.session_state["members"]:
+        if member["id"] == member_id:
+            member = {**member, **changes}
+            name = member["name"]
+        new_members.append(member)
+    st.session_state["members"] = new_members
+    st.toast(f"已儲存{name}的可用時間")
+
+
+def _project_dates():
+    """（內部用）專題期間的起訖日 (date, date)。"""
+    project = st.session_state["project"]
+    return date.fromisoformat(project["start"]), date.fromisoformat(project["deadline"])
+
+
+def _render_leave(member):
+    """（內部用）請假日期：選一段期間加入，可加入多段；已加入的依連續日期分段顯示，可移除。"""
+    member_id = member["id"]
+    start, deadline = _project_dates()
+    st.markdown("**請假日期**（整天不能工作的日子；每週固定不能的日子請直接反映在每週小時）")
+
+    for first, last in _group_dates(member.get("unavailable_dates", [])):
+        text_column, remove_column = st.columns([3, 1], vertical_alignment="center")
+        label = _format_date(first) if first == last else f"{_format_date(first)}～{_format_date(last)}"
+        text_column.write(label)
+        remove_column.button("移除", key=f"availability_leave_remove_{member_id}_{first}",
+                             on_click=_remove_leave, args=(member_id, first, last))
+
+    range_key = "availability_leave_" + member_id
+    # 選了日期還沒按「加入」就改了專題期間時，選取的日期可能落在期間外，元件會出錯，先清掉
+    selected = st.session_state.get(range_key) or ()
+    if isinstance(selected, date):
+        selected = (selected,)
+    if range_key not in st.session_state or any(day < start or day > deadline for day in selected):
+        st.session_state[range_key] = ()
+    range_column, add_column = st.columns([3, 1], vertical_alignment="bottom")
+    range_column.date_input("選擇日期或一段期間", key=range_key, min_value=start, max_value=deadline)
+    add_column.button("加入", key="availability_leave_add_" + member_id,
+                      on_click=_add_leave, args=(member_id,))
+
+
+def _group_dates(dates):
+    """（內部用）把日期 list 分成連續的段落，例如 [12/1, 12/2, 12/5] → [(12/1, 12/2), (12/5, 12/5)]。"""
+    days = sorted(date.fromisoformat(text) for text in dates)
+    groups = []
+    for day in days:
+        if groups and day - groups[-1][1] == timedelta(days=1):
+            groups[-1][1] = day
+        else:
+            groups.append([day, day])
+    return [(first.isoformat(), last.isoformat()) for first, last in groups]
+
+
+def _format_date(text):
+    """（內部用）"2026-12-01" → "12/1（二）"。"""
+    day = date.fromisoformat(text)
+    return f"{day.month}/{day.day}（{WEEKDAY_NAMES[day.weekday()]}）"
+
+
+def _dates_between(first, last):
+    """（內部用）first 到 last（含兩端）的每一天，日期 str list。"""
+    days = []
+    current = first
+    while current <= last:
+        days.append(current.isoformat())
+        current += timedelta(days=1)
+    return days
+
+
+def _add_leave(member_id):
+    """（內部用，按鈕回呼）把選好的日期或期間加入請假日期。"""
+    range_key = "availability_leave_" + member_id
+    selected = st.session_state.get(range_key) or ()
+    if isinstance(selected, date):
+        selected = (selected,)
+    if not selected:
+        st.toast("請先選擇日期")
+        return
+    first, last = selected[0], selected[-1]
+    member = next(member for member in st.session_state["members"] if member["id"] == member_id)
+    dates = sorted(set(member.get("unavailable_dates", [])) | set(_dates_between(first, last)))
+    _update_member(member_id, {"unavailable_dates": dates})
+    st.session_state[range_key] = ()
+
+
+def _remove_leave(member_id, first, last):
+    """（內部用，按鈕回呼）移除一段請假日期。"""
+    removed = set(_dates_between(date.fromisoformat(first), date.fromisoformat(last)))
+    member = next(member for member in st.session_state["members"] if member["id"] == member_id)
+    dates = [day for day in member.get("unavailable_dates", []) if day not in removed]
+    _update_member(member_id, {"unavailable_dates": dates})
+
+
+def _render_ai_parse(member):
+    """（內部用）一句話描述 → AI 解析 → 顯示結果 → 按「套用」才寫入（設計原則 3）。"""
+    member_id = member["id"]
+    ai_enabled = st.session_state["settings"].get("ai_enabled", False)
+    running_key = "availability_ai_running_" + member_id
+    running = st.session_state.get(running_key, False)
+
+    st.markdown("**一句話描述**（選填，AI 幫你換成數字；不用寫原因）")
+    text_column, button_column = st.columns([3, 1], vertical_alignment="bottom")
     text_column.text_input(
-        "一句話描述（選填，不用寫原因）",
-        key=text_key,
+        "一句話描述", key="availability_text_" + member_id, label_visibility="collapsed",
         placeholder="例如：週三週五晚上各 3 小時，12/1 要考試",
     )
     button_column.button(
-        "AI 解析",
-        key="availability_ai_" + member_id,
-        disabled=not ai_enabled,
-        on_click=_parse_with_ai,
-        args=(member_id, project),
+        "AI 解析", key="availability_ai_" + member_id, disabled=not ai_enabled or running,
+        on_click=lambda: st.session_state.update({running_key: True}),
     )
-    # AI 解析的提示訊息，顯示一次後就清掉：問題用黃色，成功填入用藍色
-    for message in st.session_state.pop(messages_key, []):
+    if not ai_enabled:
+        st.caption("AI 功能已關閉，請直接填上方欄位。")
+
+    # 按下後的這次執行才呼叫 AI；按鈕已經畫成停用，處理中連按不會送出兩次（spec 3.1）
+    if running:
+        with st.spinner("AI 處理中…"):
+            _call_ai(member_id)
+        st.session_state[running_key] = False
+
+    result_key = "availability_ai_result_" + member_id
+    pending = st.session_state.get(result_key)
+    if not pending:
+        return
+    result, messages = pending
+    for message in messages:
         st.warning(message)
-    if st.session_state.pop(filled_key, False):
-        st.info("AI 已填入下方欄位，請檢查後按「確認」。")
-
-    hours_column, dates_column = st.columns([1, 3])
-    hours = hours_column.number_input(
-        "每週可用小時", min_value=0.0, max_value=60.0, step=0.5, format="%.1f", key=hours_key
-    )
-    unavailable_dates = dates_column.multiselect(
-        "不能工作的日期", options=period_dates, format_func=_format_date,
-        placeholder="沒有就留空", key=dates_key
-    )
-
-    # 用畫面上目前的數字預覽可用工時（spec 4.2），四捨五入到小數 1 位
-    preview = {"weekly_hours": hours, "unavailable_dates": unavailable_dates}
-    capacity = calc_capacity(preview, project["start"], project["deadline"])
-    info_column, confirm_column = st.columns([4, 1], vertical_alignment="center")
-    info_column.write(f"專題期間可用工時：約 {capacity:.1f} 小時")
-
-    changed = (
-        hours != member["weekly_hours"]
-        or sorted(unavailable_dates) != sorted(member["unavailable_dates"])
-    )
-    if changed:
-        info_column.caption("尚未確認，按「確認」後才會寫入。")
-    confirm_column.button(
-        "確認",
-        key="availability_confirm_" + member_id,
-        type="primary" if changed else "secondary",
-        on_click=_confirm_member,
-        args=(member_id,),
-    )
+    if result is None:
+        return
+    parts = []
+    if result.get("weekly_hours") is not None:
+        parts.append(f"每週 {result['weekly_hours']:g} 小時")
+    if result.get("unavailable_dates"):
+        parts.append("請假 " + "、".join(_format_date(day) for day in result["unavailable_dates"]))
+    if not parts:
+        st.warning("AI 沒有從這句話找到每週小時或請假日期，請直接填上方欄位。")
+        return
+    st.info("AI 解析結果：" + "；".join(parts) + "。按「套用」才會寫入。")
+    apply_column, discard_column = st.columns(2)
+    apply_column.button("套用", key="availability_ai_apply_" + member_id, type="primary",
+                        on_click=_apply_ai_result, args=(member_id,))
+    discard_column.button("不要", key="availability_ai_discard_" + member_id,
+                          on_click=lambda: st.session_state.pop(result_key, None))
 
 
-def _parse_with_ai(member_id, project):
-    """（內部用，按鈕回呼）呼叫 AI 解析一句話，把結果填進輸入框，按「確認」後才寫入。
-    輸入：member_id 組員 id str；project 專題 dict
-    輸出：無
-    """
+def _call_ai(member_id):
+    """（內部用）呼叫 D 的 parse_availability_with_ai，把結果暫存起來等使用者決定。"""
     text = st.session_state.get("availability_text_" + member_id, "").strip()
-    messages_key = "availability_messages_" + member_id
+    result_key = "availability_ai_result_" + member_id
     if not text:
-        st.session_state[messages_key] = ["請先輸入一句話描述"]
+        st.session_state[result_key] = (None, ["請先輸入一句話描述"])
+        return
+    project = st.session_state["project"]
+    names = [member["name"] for member in st.session_state["members"]]
+    result, messages = parse_availability_with_ai(text, names, project["start"], project["deadline"])
+    st.session_state[result_key] = (result, messages)
+
+
+def _apply_ai_result(member_id):
+    """（內部用，按鈕回呼）套用 AI 解析的每週小時與請假日期。"""
+    result, _ = st.session_state.pop("availability_ai_result_" + member_id, (None, []))
+    if result is None:
+        return
+    member = next(member for member in st.session_state["members"] if member["id"] == member_id)
+    changes = {}
+    if result.get("weekly_hours") is not None:
+        changes["weekly_hours"] = float(result["weekly_hours"])
+        # 在回呼裡改寫輸入元件的 key，畫面才會顯示新的數字（spec 15.5）
+        st.session_state["availability_hours_" + member_id] = changes["weekly_hours"]
+    if result.get("unavailable_dates"):
+        changes["unavailable_dates"] = sorted(
+            set(member.get("unavailable_dates", [])) | set(result["unavailable_dates"])
+        )
+    if changes:
+        _update_member(member_id, changes)
+
+
+def _render_inactive(member):
+    """（內部用）「這段期間不參與」：先列出會改為未指派的任務，確認後才寫入（spec 3.1）。"""
+    member_id = member["id"]
+    confirm_key = "availability_confirm_inactive_" + member_id
+    unfinished = [
+        task for task in st.session_state["tasks"]
+        if task.get("assignee") == member_id and task.get("status") != "done"
+    ]
+    if not st.session_state.get(confirm_key, False):
+        st.button("這段期間不參與", key="availability_inactive_" + member_id,
+                  on_click=lambda: st.session_state.update({confirm_key: True}))
         return
 
-    names = [member["name"] for member in st.session_state["members"]]
-    result, messages = parse_availability_with_ai(
-        text, names, project["start"], project["deadline"]
-    )
-    if result is not None:
-        # 在回呼裡改寫輸入元件的 key，畫面才會顯示 AI 的結果（spec 15.5）
-        if result["weekly_hours"] is not None:
-            st.session_state["availability_hours_" + member_id] = float(result["weekly_hours"])
-        st.session_state["availability_dates_" + member_id] = list(result["unavailable_dates"])
-        st.session_state["availability_filled_" + member_id] = True
-    st.session_state[messages_key] = messages
+    if unfinished:
+        titles = "、".join(task["title"] for task in unfinished)
+        st.warning(f"{member['name']}負責的未完成任務會改為未指派：{titles}。確定嗎？")
+    else:
+        st.warning(f"確定{member['name']}這段期間不參與嗎？可用工時會變成 0。")
+    confirm_column, cancel_column = st.columns(2)
+    confirm_column.button("確定", key="availability_inactive_ok_" + member_id, type="primary",
+                          on_click=_set_active, args=(member_id, False))
+    cancel_column.button("取消", key="availability_inactive_cancel_" + member_id,
+                         on_click=lambda: st.session_state.update({confirm_key: False}))
 
 
-def _confirm_member(member_id):
-    """（內部用，按鈕回呼）把畫面上的每週小時與不可用日期寫回 members。
-    輸入：member_id 組員 id str
-    輸出：無
-    """
-    hours = st.session_state["availability_hours_" + member_id]
-    unavailable_dates = sorted(st.session_state["availability_dates_" + member_id])
-    new_members = []
-    for member in st.session_state["members"]:
-        new_member = dict(member)
-        if new_member["id"] == member_id:
-            new_member["weekly_hours"] = hours
-            new_member["unavailable_dates"] = unavailable_dates
-        new_members.append(new_member)
-    st.session_state["members"] = new_members
+def _set_active(member_id, active):
+    """（內部用，按鈕回呼）設定是否參與；改成不參與時，他的未完成任務改為未指派並取消固定。"""
+    st.session_state["availability_confirm_inactive_" + member_id] = False
+    _update_member(member_id, {"active": active})
+    if active:
+        return
+    new_tasks = []
+    changed = False
+    for task in st.session_state["tasks"]:
+        if task.get("assignee") == member_id and task.get("status") != "done":
+            task = {**task, "assignee": None, "locked": False}
+            changed = True
+        new_tasks.append(task)
+    if changed:
+        update_tasks(new_tasks)

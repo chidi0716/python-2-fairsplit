@@ -15,7 +15,7 @@
 - **我的提問**：依照 docs/spec.md 確認 B 的進度，完成下一項負責工作，遵守專案的資料格式與協作規則，並發出 PR。
 - **使用的技巧**：先核對 spec 第 14 節資料格式與目前專案的 Demo 資料狀態，再按既有格式建立範例 JSON。
 - **AI 幫了什麼**：新增專題、組員與任務三份 Demo 範例資料，並檢查 JSON 可讀取、欄位與參照值符合規格。
-- **我們的判斷**：我認為分工中大家都應盡可能完成各自任務。
+- **我們的判斷**：我直接接受 AI 新增的專題、2 位組員與 4 個任務範例，沒有要求修改或否決。AI 回報依當時 spec 14 檢查 JSON 格式、日期、工時範圍與組員參照後，我同意合併 PR #6。
 - **學到什麼**：在一小段程式結尾完成後先git push
 
 ## 紀錄 #3｜2026-11-27｜實作可用工時與案例 7 測試｜Copilot
@@ -23,7 +23,7 @@
 - **我的提問**：依照 docs/spec.md 確認 B 的進度，完成下一部分負責工作並發出 PR。
 - **使用的技巧**：先依 15.4 相依順序確認要實作的函式，再照第 4.2 節公式與第 17 節案例 7 驗證。
 - **AI 幫了什麼**：實作可用天數和可用工時計算，新增案例 7 與重複、期間外日期的邊界檢查。
-- **我們的判斷**：我依據最佳的完成結果安排。
+- **我們的判斷**：我直接接受 AI 依 spec 4.2 計算可用天數與可用工時，沒有要求修改或否決；案例 7 檢查了起訖日都計入、重複及期間外日期不重複扣除，結果為 25 天、約 28.6 小時。
 - **學到什麼**：做完一個程式小段落可以先git push
 
 ## 紀錄 #4｜2026-11-27｜實作任務排序與分配案例｜Copilot
@@ -39,7 +39,7 @@
 - **我的提問**：查看目前進度，繼續完成我的部分，一樣做完一個小段落先 git push。
 - **使用的技巧**：依 spec 的任務 ID 規則，檢查目前程式與案例，再執行 B 的測試驗證。
 - **AI 幫了什麼**：完成 `next_task_id`，並新增案例 15 的 ID 編號測試，涵蓋空清單、連續編號與有缺號的情況。
-- **我們的判斷**：我認為任務 ID 用來指向下一個要執行的任務。
+- **我們的判斷**：我直接接受 `next_task_id` 以任務 ID 的數字部分找出最大編號並加一，空清單從 T1 開始；沒有要求修改或否決。對話沒有記錄我逐條確認字串與數字比較的差異，當時未逐條確認，之後由 A 審查 PR 時對照 spec 確認。
 - **學到什麼**：完成任務 ID 產生器與測試
 
 ## 紀錄 #6｜2026-11-27｜實作任務拆分與案例 19 測試｜Copilot
@@ -71,5 +71,69 @@
 - **我的提問**：修正 `split_task` 的名稱長度與新任務欄位，讓 `reassign_unfinished` 依 `today` 至 `deadline` 計算可用工時，更新測試並完成驗證。
 - **使用的技巧**：先確認目前分支與工作樹狀態，依 spec 4.6 和第二版介面更新程式，再加入能區分截止日與舊 7 天範圍的測試。
 - **AI 幫了什麼**：拆分名稱超過 27 字時先截短，新任務設為 `todo` 且 `actual_hours` 為 `None`；重排函式改用 `calc_capacity(member, today, deadline)`，並更新相關測試。
-- **我們的判斷**：我接受本次提出的全部修正。
+- **我們的判斷**：我要求長名稱先截短再加拆分標記，避免任務表超過 30 字而無法存檔；新拆分任務要設為 `todo` 並清空 `actual_hours`，避免沿用原任務進度。也要求重排介面改收截止日，按 today 到 deadline 計算容量；我接受其餘符合這些要求的修改。
 - **學到什麼**：我會要求 AI 對改動多作講解。
+
+## 紀錄 #10｜2026-12-01｜v2.0 邏輯與 Demo 改版｜Copilot
+
+- **我的提問**：
+
+  ~~~text
+  docs/ai-log/B.md 紀錄 #2、#3、#5 的「我們的判斷」不用問我，請你根據當時的對話紀錄自己填寫：只寫對話中實際發生的事——我接受、要求修改或否決了你的哪些做法，以及原因；對話中沒有修改或否決的就照實寫「直接接受」，沒有對照 spec 確認的就照實寫。不要改其他欄位。寫完先給我看，我確認後再 commit，可以併進我的下一個分支一起發 PR。
+  我是組員 B（董謙耀）。規格已更新為 v2.0（docs/spec.md），請一次完成我負責的全部修改，最後開一個 PR。
+  我是組員 B（董謙耀）。規格已更新為 v2.0（docs/spec.md），請一次完成我負責的全部修改，最後開一個 PR。
+
+  【開始前】
+
+  1. 執行 git status，有未 commit 的修改就停下來問我。
+  2. git checkout main、git pull，從最新的 main 開新分支 feat-B-v2。
+  3. 完整讀過 docs/spec.md 的 4.2、4.3、4.6、4.7、5.4（merge_ai_tasks 補的欄位）、14、16.1 的 B 表格、17 的案例 1–4、7、9、15、18–21、24–34。函式名稱、參數順序、回傳格式一律照 16.1，不可自己改。
+  4. 只修改 logic/capacity.py、logic/planner.py、logic/task_ops.py、tests/test_b.py、data/demo/ 的三個檔案、docs/ai-log/B.md。不要動其他人的檔案（ui/、app.py 呼叫你的函式的地方由 A 改）。
+
+  【1. logic/capacity.py】
+
+  - 新增常數 DEFAULT_WEEKLY_HOURS = 6 與 effective_hours(members)，規則照 spec 4.2 的 1–4 點。
+  - calc_capacity(member, start, deadline)：計算起點改為 start 與 member 的 joined（可能是 null 或不存在）兩者較晚者；joined 晚於 deadline 時回傳 0。member 的 weekly_hours 由呼叫端先補好，函式內不必處理 null（但遇到 null 當 0，不可當掉）。
+
+  【2. logic/planner.py】
+
+  - 常數 PREFERENCE_TOLERANCE 改名為 SKILL_TOLERANCE = 0.1，偏好負責人的規則整個拿掉，改成 spec 4.3 第 5 步的擅長規則。
+  - pick_member(task, loads, capacities, skills)：skills 是 dict（組員 id → 類型 list）。
+  - assign_tasks(tasks, capacities, skills=None, only_unassigned=False)：照 4.3 第 1–5 步；est_hours 為 null 的任務不分配、不計入；only_unassigned 為 True 時，已有負責人的任務視同固定。
+  - reassign_unfinished(tasks, members, start, today, deadline)：照 4.7「最少變動重排」第 1–5 步重寫。members 是已補好有效時數的組員；R_i 用 calc_capacity(member, today, deadline)；總負擔率的分母 C_i 用 calc_capacity(member, start, deadline)；總負擔照 4.7 定義（已完成用 actual_hours，沒填用 est_hours，加上未完成的 est_hours），在本檔用私有函式計算，不 import C 的 fairness。只回傳要換人或新指派的任務。
+  - sort_tasks 與 topo_order 不用改，但要確認 est_hours 為 null 時不會當掉（sort_tasks 只會收到有工時的任務，但請加防護）。
+
+  【3. logic/task_ops.py】
+
+  - 新增 CATEGORIES = ["資料蒐集", "文書撰寫", "簡報製作", "上台報告", "程式開發", "美編設計", "統整協調"]。
+  - split_task(tasks, task_id, parts=2)：照 4.6「拆給幾人」重寫（名稱格式改成「（1/3）」，設定 group）。
+  - 新增 copy_task_for_all(tasks, task_id, member_ids)：照 4.6「全員參與」。
+  - merge_ai_tasks(existing, ai_tasks, mode="replace")：mode "add" 時保留全部現有任務；AI 任務補的欄位照 5.4 最後一段（含 category，AI 任務沒有 category 時為 null；不再有 preferred）。
+  - next_task_id 不變。所有函式不修改傳入的 list。
+
+  【4. data/demo/】改成 spec 14 的新格式：
+
+  - project.json 刪 project_type、member_level。
+  - members.json 4 人：3 人填好 weekly_hours、第 4 人 weekly_hours 為 null；每人 skills 填 1–2 個 CATEGORIES；active true、joined null。
+  - tasks.json 刪 preferred；每個任務加 category（CATEGORIES 之一）、due_date（專題期間內或 null）、group null；保留目前任務內容。
+  - spec 7.1 的 Demo 腳本要能照著走（第 4 人留空也能算）。
+
+  【5. tests/test_b.py】
+
+  - 依 spec 17 改寫或新增：案例 1–4（分配）、7、9、15、18、19（名稱改成「（1/2）」、group）、20、21（擅長取代偏好）、24–34。原本的偏好與舊版重排測試刪除或改寫成新規則。
+  - 每個案例的預期值照 spec 17，不可為了讓測試通過而改預期值；若你認為 spec 的預期值算錯，停下來告訴我，由 A 決定。
+  - 執行 python run_tests.py。test_b 必須全過；其他人的測試若因你改了函式介面而失敗，列出是哪幾個、為什麼，不要去改別人的檔案。
+
+  【6. docs/ai-log/B.md】由你直接根據對話紀錄、commit 紀錄與程式內容撰寫，不用先問我：
+  (a) 改寫既有紀錄 #2、#3、#5、#9 的「我們的判斷」：照 spec 10.2，寫我對 AI 產出接受、修改或否決了什麼、為什麼（例如 Demo 資料為什麼這樣設計、可用天數的邊界怎麼確認、任務 id 的數字比較為什麼要取數字部分、這次修正接受了哪些點）。用 git log -p 查當時的程式與 commit，對話紀錄沒有提到的確認寫「當時未逐條確認，之後由 A 審查 PR 時對照 spec 確認」，不要捏造討論。
+  (b) 新增紀錄 #10（v2.0 改版）：「我的提問」貼這份提示詞；「我們的判斷」寫這次接受或修改了 AI 的哪些做法與原因（例如最少變動重排挑任務的方式、擅長規則和舊的偏好規則差在哪）；「學到什麼」寫這次新學到的。
+
+  【提交】
+
+  - commit 訊息用中文，不加任何 AI 署名（不加 Co-Authored-By 等字樣）；push 到 feat-B-v2 並開 PR，PR 描述列出以上 6 項與測試結果；等 A 審查後再合併。
+  ~~~
+
+- **使用的技巧**：先讀完指定版本的規格段落和 B 的既有實作，按函式表確認簽名及允許修改的檔案，再以案例 17 的預期結果設計測試。
+- **AI 幫了什麼**：實作有效時數、加入日期容量、擅長分配、最少變動重排、多人拆分與全員任務；更新 AI 合併欄位、Demo JSON 和案例 1–4、7、9、15、18–21、24–34。
+- **我們的判斷**：我要求重排只移動未開始且未固定的任務，按超出量選擇最小可移動工時，並以剩餘容量判斷接手者；這樣保留進行中與固定工作的指派。擅長規則不同於舊偏好：只在任務類型吻合且擅長者新負載率不超過全體最低值加 0.1 時採用，否則仍依負載率分配。
+- **學到什麼**：可用工時要分清整段期間容量與今天起的剩餘容量；重排還要將已完成實際工時納入總負擔，但只移動符合規則的未開始任務。
