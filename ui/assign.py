@@ -8,7 +8,7 @@ import streamlit as st
 
 from logic.export import SUMMARY_OPTIONS, format_summary
 from logic.planner import assign_tasks
-from ui.state import undo_last, update_tasks
+from ui.state import render_undo_buttons, update_tasks
 
 # 狀態：存檔用英文，畫面顯示中文（spec 14）
 STATUS_LABELS = {"todo": "未開始", "doing": "進行中", "done": "已完成"}
@@ -33,8 +33,11 @@ def render_assign_section():
 
     if "assign_view" not in st.session_state:
         st.session_state["assign_view"] = VIEW_OPTIONS[0]
+    # 檢視方式和「返回上一步」「取消返回」放同一列，按鈕在表格右上方（spec 3.1）
+    view_column = render_undo_buttons("assign")
     # 用橫向的單選鈕（各版本都支援），不能取消選取，一定有一個檢視方式
-    view = st.radio("檢視方式", VIEW_OPTIONS, key="assign_view", horizontal=True, label_visibility="collapsed")
+    view = view_column.radio("檢視方式", VIEW_OPTIONS, key="assign_view", horizontal=True,
+                             label_visibility="collapsed")
     if view == "依組員":
         _render_by_member(tasks, members)
     else:
@@ -46,7 +49,7 @@ def render_assign_section():
 # ---------- 以下是本檔內部用的小函式 ----------
 
 def _render_buttons(tasks):
-    """（內部用）主按鈕依狀態改變；「全部重新分配」要先確認；有可復原的動作時顯示「復原」。"""
+    """（內部用）主按鈕依狀態改變；「全部重新分配」要先確認；可以用表格右上方的「返回上一步」回到分配前。"""
     has_assigned = any(task.get("assignee") for task in tasks)
     columns = st.columns([2, 2, 2, 3])
     if has_assigned:
@@ -57,18 +60,13 @@ def _render_buttons(tasks):
     else:
         columns[0].button("分配", type="primary", on_click=_run_assign, args=(False,),
                           width="stretch")
-    undo = st.session_state.get("undo")
-    if undo:
-        columns[2].button(f"復原：{undo['label']}", on_click=undo_last, width="stretch")
 
     if st.session_state.get("assign_confirm_all", False):
-        st.warning("全部重新分配會改掉已經公布的分工（固定與已完成的任務不會動），確定嗎？之後可以按「復原」。")
+        st.warning("全部重新分配會改掉已經公布的分工（固定與已完成的任務不會動），確定嗎？")
         ok_column, cancel_column, _ = st.columns([1, 1, 4])
         ok_column.button("確定重新分配", type="primary", on_click=_run_assign, args=(False,))
         cancel_column.button("取消", on_click=lambda: st.session_state.update({"assign_confirm_all": False}))
 
-    if has_assigned:
-        st.caption("「分配未指派的任務」只會分配還沒有負責人的任務，已經公布的分工不會變。")
     message = st.session_state.pop("assign_message", None)
     if message is not None:
         level, text = message
@@ -89,7 +87,7 @@ def _assign_signature():
 
 
 def _run_assign(only_unassigned):
-    """（內部用，按鈕回呼）用貪心法分配（spec 4.3），寫回未固定、未完成的任務，可復原。
+    """（內部用，按鈕回呼）用貪心法分配（spec 4.3），寫回未固定、未完成的任務，可以返回上一步。
     輸入：only_unassigned 只分配沒有負責人的任務 bool
     輸出：無
     """
@@ -122,7 +120,7 @@ def _run_assign(only_unassigned):
         return
     update_tasks(new_tasks, undo_label="全部重新分配" if not only_unassigned and
                  any(task.get("assignee") for task in tasks) else "分配")
-    st.session_state["assign_message"] = ("success", f"已分配 {changed} 個任務。不滿意可以按「復原」。")
+    st.session_state["assign_message"] = ("success", f"已分配 {changed} 個任務")
 
 
 def _render_hints(tasks, members):
@@ -133,7 +131,7 @@ def _render_hints(tasks, members):
 
     pending = [task for task in tasks if task.get("est_hours") is None]
     if pending:
-        st.info(f"還有 {len(pending)} 個任務沒有工時，不會被分配。請到「任務」分頁填工時或按「AI 估計工時」。")
+        st.info(f"{len(pending)} 個任務還沒有工時，不會分配；到「任務」分頁填工時或用 AI 估計")
 
     capacities = st.session_state["capacities"]
     name_by_id = {member["id"]: member["name"] for member in members}
@@ -185,8 +183,7 @@ def _render_assign_table(tasks, members):
         hide_index=True,
         key="assign_editor_" + str(st.session_state["tasks_version"]),
     )
-    st.caption("手動改負責人時會自動勾選「固定」，按分配也不會被改掉；要讓程式重分就取消勾選。"
-               "任務名稱、工時與截止日請到「任務」分頁修改。")
+    st.caption("手動改負責人會自動勾選「固定」，分配時不會被改掉。任務名稱、工時與截止日到「任務」分頁改。")
 
     new_tasks = []
     for task, row in zip(tasks, edited.to_dict("records")):
@@ -246,7 +243,6 @@ def _task_line(task):
 def _render_summary(tasks, members):
     """（內部用）分工結果（純文字）：勾選要包含的項目，一鍵複製或下載 .txt（spec 3.1、案例 40）。"""
     with st.expander("分工結果（純文字，可貼到群組）"):
-        st.caption("預設只列「誰做什麼」；需要時再勾選其他項目。")
         columns = st.columns(len(SUMMARY_OPTIONS))
         options = set()
         for index, option in enumerate(SUMMARY_OPTIONS):

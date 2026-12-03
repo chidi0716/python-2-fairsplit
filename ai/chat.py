@@ -2,8 +2,8 @@
 # 規格：docs/spec.md 第 16 節，函式名稱、參數與回傳型別須完全一致。
 
 from ai.client import call_ai, parse_ai_json
-from ai.tasks import normalize_task
-from logic.task_ops import next_task_id
+from ai.tasks import HOURS_RULES, normalize_task
+from logic.task_ops import CATEGORIES, next_task_id
 
 
 MAX_CHAT_ROUNDS = 10
@@ -13,6 +13,7 @@ def _build_chat_prompt(context, history, message, response_requirements, attachm
     recent_history = history[-(MAX_CHAT_ROUNDS * 2) :]
     lines = [
         "請用繁體中文回答。",
+        "你是協助小組規劃專題分工的助理，正在和組長對話。",
         "專題背景：",
         context,
     ]
@@ -26,8 +27,12 @@ def _build_chat_prompt(context, history, message, response_requirements, attachm
     return "\n".join(lines)
 
 
+# 對話每次都重送專題背景與最近 10 輪對話，請求比其他功能大，逾時放寬到 30 秒（spec 5.3）
+CHAT_TIMEOUT = 30
+
+
 def _request_chat_json(prompt):
-    response, error_kind = call_ai(prompt)
+    response, error_kind = call_ai(prompt, timeout=CHAT_TIMEOUT)
     if not response:
         return None, error_kind
     return parse_ai_json(response), None
@@ -56,10 +61,16 @@ def chat_about_tasks(history, context, tasks, message, attachment_text=""):
     """
     requirements = "\n".join(
         [
-            "只回傳 JSON，格式為：{\"reply\": \"回覆文字\", \"tasks\": [{\"id\": \"T1\", \"title\": \"任務名稱\", \"est_hours\": 3, \"category\": null}] 或 null}。",
-            "現有任務保留原本的 id，新任務的 id 填 null；沒列出的任務代表刪除；固定的任務必須原樣保留。",
-            "tasks 不是 null 時，請回傳完整的新任務清單。",
-            "任務資料與 id 已包含在專題背景中，請依背景內容回傳。",
+            "請依組長這次的訊息回覆：",
+            "- 組長要修改任務（新增、刪除、改名、改工時、拆開或合併）時，tasks 回傳修改後的完整任務清單；"
+            "只是詢問或討論、不需要修改時，tasks 填 null。",
+            "- 現有任務保留原本的 id，新任務的 id 填 null；沒列出的任務代表刪除；固定的任務必須原樣保留。",
+            "- 新增或修改工時時：" + HOURS_RULES + "專題背景裡已有工時的任務代表這一組的估計尺度，請與它們一致。",
+            "- 每個任務的 category 從「" + "、".join(CATEGORIES) + "」選一個；現有任務沒有要改類型時，填背景裡原本的類型。",
+            "- reply 用一兩句話說明改了什麼，或回答組長的問題。",
+            "- 任務資料與 id 已包含在專題背景中，請依背景內容回傳。",
+            "只回傳 JSON，不要任何說明文字，格式為："
+            "{\"reply\": \"回覆文字\", \"tasks\": [{\"id\": \"T1\", \"title\": \"任務名稱\", \"est_hours\": 3, \"category\": \"資料蒐集\"}] 或 null}。",
         ]
     )
     prompt = _build_chat_prompt(
@@ -102,7 +113,9 @@ def chat_about_tasks(history, context, tasks, message, attachment_text=""):
             old_hours = original.get("est_hours")
             task["title"] = normalized["title"]
             task["est_hours"] = normalized["est_hours"]
-            task["category"] = normalized["category"]
+            # AI 沒給或給了不在清單內的類型時，保留原本的類型，不要清掉組長的資料
+            if normalized["category"] is not None:
+                task["category"] = normalized["category"]
             if task["est_hours"] != old_hours:
                 task["est_source"] = "ai"
         else:
@@ -137,9 +150,15 @@ def chat_about_assignment(history, context, message, tasks, members):
     """
     requirements = "\n".join(
         [
-            "只回傳 JSON，格式為：{\"reply\": \"回覆文字\", \"changes\": [{\"task\": \"任務 id\", \"to\": \"組員姓名\"}]}。",
-            "你只能提出建議，由組長確認效果後決定是否套用；已完成的任務不要移動；任務請用 id。",
-            "任務與組員資料已包含在專題背景中，請依背景中的任務 id 與組員姓名回覆。",
+            "請依組長這次的訊息回覆，需要時提出換人建議：",
+            "- 目標：讓每個人的負載率盡量接近且不超過 1；可以的話把任務交給擅長該類型的人；換的任務越少越好。",
+            "- 只能移動「未開始」且「未固定」的任務；已完成、進行中與固定的任務都不要移動。",
+            "- 只能換給參與中的組員，請用專題背景裡的任務 id 與組員姓名。",
+            "- 只是詢問、不需要換人時，changes 回傳空的 list。",
+            "- reply 用白話說明理由，可以引用背景裡的負載率；提到每個人時依專題背景裡的組員順序列出，"
+            "不要依負載率高低排序，也不要評論誰比較忙、誰比較閒。",
+            "- 你只能提出建議，由組長確認效果後決定是否套用。",
+            "只回傳 JSON，不要任何說明文字，格式為：{\"reply\": \"回覆文字\", \"changes\": [{\"task\": \"任務 id\", \"to\": \"組員姓名\"}]}。",
         ]
     )
     prompt = _build_chat_prompt(context, history, message, requirements)
@@ -166,9 +185,11 @@ def chat_about_assignment(history, context, message, tasks, members):
         task_id = change.get("task")
         task = task_by_id.get(task_id)
         member_id = active_member_id_by_name.get(change.get("to"))
+        # 固定、已完成與進行中的任務不移動（設計原則 3；進行中的不換人同 4.7）
         if (
             task is None
-            or task.get("status") == "done"
+            or task.get("locked")
+            or task.get("status") in ("done", "doing")
             or member_id is None
             or member_id == task.get("assignee")
         ):

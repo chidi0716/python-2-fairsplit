@@ -29,9 +29,9 @@ def render_reassign_section():
 
     with st.container(border=True):
         st.subheader(f"追進度：{format_week(project['start'], project['deadline'], today)}")
-        st.caption("先在下方的指派表更新每個任務的「狀態」與「實際工時」，這裡的判斷與建議會跟著更新。")
+        st.caption("在下方指派表更新狀態與實際工時，這裡會跟著改變。")
         if st.session_state.pop("reassign_adopted", False):
-            st.success("已採用重排建議。不滿意可以按下方的「復原：採用重排」。")
+            st.success("已採用重排建議")
 
         # 補好有效時數（沒填的人用平均），R_i 用今天到截止日，C_i 用整段期間（spec 4.7）
         hours = effective_hours(members)
@@ -105,7 +105,7 @@ def _render_member_table(tasks, members, remaining):
         rows.append(row)
     st.dataframe(pd.DataFrame(rows), hide_index=True)
     if burden:
-        st.caption("總負擔＝已完成任務的實際工時（沒填用估計）＋未完成任務的估計工時；前面多做的人，後面就少分。")
+        st.caption("總負擔＝已完成的實際工時＋未完成的估計工時；前面多做的人，後面就少分。")
 
 
 def _render_bias_warning(tasks, members, remaining):
@@ -139,7 +139,7 @@ def _render_suggestion(tasks, members, remaining, suggestion):
     """（內部用）列出最少變動重排要移動的任務、前後比較、「採用」與「AI 說明原因」。"""
     name_by_id = {member["id"]: member["name"] for member in members}
     after_tasks = _apply(tasks, suggestion)
-    st.markdown(f"**建議調整 {len(suggestion)} 個任務**（只動未開始、未固定的任務；進行中的不換人）")
+    st.markdown(f"**建議調整 {len(suggestion)} 個任務**（只動未開始、未固定的任務）")
     rows = []
     for task in tasks:
         if task["id"] in suggestion:
@@ -189,7 +189,7 @@ def _render_no_suggestion(tasks, members, remaining):
 
 
 def _adopt(suggestion):
-    """（內部用，按鈕回呼）採用建議：只改負責人，透過 update_tasks 寫回，可以復原（spec 4.7）。"""
+    """（內部用，按鈕回呼）採用建議：只改負責人，透過 update_tasks 寫回，可以返回上一步（spec 4.7）。"""
     update_tasks(_apply(st.session_state["tasks"], suggestion), undo_label="採用重排")
     st.session_state["reassign_adopted"] = True
     st.session_state.pop("reassign_explanation", None)
@@ -199,8 +199,12 @@ def _metrics(tasks, remaining):
     """（內部用）用剩下的工作與剩下的時間算指標，給 AI 說明原因引用（AI 只能引用這些數字）。"""
     unfinished = [task for task in tasks if task.get("status") != "done" and task.get("est_hours") is not None]
     rates = calc_load_rates(unfinished, remaining)
+    # 剩下時間為 0 的人算不出負載率，另外列出，免得 AI 說明時漏掉他（例如請假到截止日）
+    work = _remaining_work(tasks)
+    no_time = [member_id for member_id, hours in remaining.items() if hours <= 0 and work.get(member_id, 0) > 0]
     return {
         "rates": rates,
+        "no_time": no_time,
         "max_min_ratio": max_min_ratio(rates),
         "std_dev": std_dev(rates),
         "gini": gini(rates),
@@ -221,8 +225,11 @@ def _render_ai_explanation(column, tasks, after_tasks, remaining):
         with st.spinner("AI 處理中…"):
             # 直接用組員姓名說明（spec 6 第 4 項；專案不做去識別化）
             names = {member["id"]: member["name"] for member in st.session_state["members"]}
-            explanation = explain_reassign_with_ai(before, after, metrics, names)
+            titles = {task["id"]: task["title"] for task in tasks}
+            explanation = explain_reassign_with_ai(before, after, metrics, names, titles)
         st.session_state["reassign_ai_running"] = False
         st.session_state["reassign_explanation"] = explanation or "AI 暫時無法說明，請直接參考上方的前後比較。"
+        # 按鈕在處理中時已經畫成停用，重跑一次才會恢復可按
+        st.rerun()
     if st.session_state.get("reassign_explanation"):
         st.info(st.session_state["reassign_explanation"])

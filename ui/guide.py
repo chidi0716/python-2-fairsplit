@@ -29,26 +29,25 @@ def render_guide():
 
     with st.container(border=True):
         st.subheader("使用教學")
-        st.caption("三個步驟設定好專題，之後隨時可以在左側欄修改，也能從「使用教學」再打開這頁。")
 
-        st.markdown("**① 專題名稱與期間**")
+        st.markdown(":material/event: **專題名稱與期間**")
         st.text_input("專題名稱", key="guide_name", placeholder="例如：期末報告")
         start_column, deadline_column = st.columns(2)
         start_column.date_input("起始日（開始分工的那天）", key="guide_start")
         deadline_column.date_input("截止日（最後交件日）", key="guide_deadline")
 
-        st.markdown("**② 一次貼上全組姓名**")
+        st.markdown(":material/group_add: **一次貼上全組姓名**")
         existing = [member["name"] for member in st.session_state["members"]]
         if existing:
             st.caption("目前的組員：" + "、".join(existing) + "；下面只需要填要新增的人。")
         st.text_area(
-            "全組姓名（逗號、頓號或換行分隔；重複與空白會略過）",
+            "全組姓名（逗號、頓號或換行分隔）",
             key="guide_names",
             placeholder="小明、小華、小美、阿杰",
             height=80,
         )
 
-        st.markdown("**③ 三個分頁怎麼用**")
+        st.markdown(":material/tab: **三個分頁怎麼用**")
         st.markdown(
             "1. **任務**：輸入專題描述（可附上課程公告、截圖），按「AI 拆任務」，再逐項修改。\n"
             "2. **可用時間**：填每人每週大概有空幾小時與擅長項目；不知道的人留空，會用大家的平均。\n"
@@ -112,6 +111,7 @@ def _finish():
             "joined": None,
         })
     st.session_state["members"] = members
+    st.session_state["history_label"] = "使用教學設定"
     if names:
         st.toast(f"已新增 {len(names)} 位組員")
     _close()
