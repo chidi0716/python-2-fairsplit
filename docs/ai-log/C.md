@@ -152,3 +152,55 @@
 - **AI 幫了什麼**：實作逐任務比值平均與案例 23，將偏差提示接到詳細數據，調整 Altair 圖表寬度，並依 spec 7.2 建立尚待試用填寫的判準與表格。
 - **我們的判斷**：我接受以每個已完成任務的「實際工時 ÷ 估計工時」比值逐筆平均，而不是總實際工時除以總估計工時，因為這次要呈現的是每位組員各任務偏差比值的平均；同時只納入已完成、已指派、有實際工時且估計工時大於 0 的資料，避免未完成、未填實際工時、未指派或無效估計值影響結果。依要求把偏差提示放在「詳細數據」中，且由公平指標函式計算，不在 UI 重算。以上皆依本次提供的規則實作，對話中沒有要求我另行修改或否決這些規則。
 - **學到什麼**：工時偏差可以用任務層級的比值呈現，並透過先篩選有效紀錄、再按組員平均，避免缺少實際工時或未完成工作的資料混入。顯示時把偏差比值轉成百分比，並以取整後是否為 0 決定顯示「與估計相近」，可以讓提示比直接展示小數比值更容易理解。
+
+## 紀錄 #4｜2026-12-03｜v2.0 公平指標與分工意見｜Copilot SDK in VS Code
+
+- **我的提問**：
+
+```text
+我是組員 C（鄭勤翰）。規格已更新為 v2.0（docs/spec.md），請一次完成我負責的全部修改，最後開一個 PR。
+
+【開始前】
+1. 執行 git status，有未 commit 的修改就停下來問我。
+2. git checkout main、git pull，從最新的 main 開新分支 feat-C-v2。
+3. 完整讀過 docs/spec.md 的設計原則（開頭）、3.1（分頁 3 下半與表格下方的共通規則）、4.1、4.2、4.4、4.5、4.7、5.3「AI 對話的共同規則」與「分工意見」、15.2、15.5、16.1 的 C 表格、17 的案例 1–4、17、22、23、35–37。函式名稱、參數順序、回傳格式一律照 16.1。
+4. 只修改 logic/fairness.py、ui/metrics.py、tests/test_c.py、docs/ai-log/C.md。
+5. main 上已有可以直接呼叫的函式（空殼回傳範例值是正常的）：
+   - A 的 logic/export.py build_chat_context
+   - A 的 ui/state.py update_tasks(new_tasks, undo_label)（已可用）
+   - D 的 ai/chat.py chat_about_assignment
+
+【1. logic/fairness.py】
+- 既有函式：est_hours 為 null 的任務一律不計（calc_load_rates、calc_progress、estimate_bias），不可當掉。
+- 新增：calc_work_share(tasks)、calc_time_share(capacities)、calc_total_burden(tasks)，定義見 4.4 與 4.7；summarize_fairness(rates, overload, names)，四種文字依 spec 4.4，負載率四捨五入到 2 位，落差情況不寫姓名。
+
+【2. ui/metrics.py】照 spec 3.1「分頁 3 下半」重做：
+- 白話總結、估計時數標示、負載率說明、依名單順序的 Altair 長條圖、上限虛線與未參與位置、每人負載率與算式、工作量與時間佔比、全組完成率、超載與零任務提示、時間不足與單一任務過大的下一步、詳細數據與實際工時偏差。
+
+【3. ui/metrics.py 的 AI 分工意見對話】
+- 對話紀錄存在 st.session_state["metrics_chat_history"]，只保留在這次使用中。
+- st.chat_input 送出時用 build_chat_context 與 chat_about_assignment；完整紀錄畫面顯示，只送最近 10 輪由 D 處理。
+- AI 處理中用 st.spinner("AI 處理中…")，以 metrics_ai_running 停用輸入與按鈕並於完成後清除。
+- changes 為任務 id → 組員 id 時顯示換人清單、套用前後白話總結、每位組員負載率前後對照與超載警告。
+- 套用與不要使用 on_click 回呼；套用透過 update_tasks 寫入並設 locked，紀錄套用結果；不要與清除對話也寫入或清除紀錄。
+- settings.ai_enabled 為 false 時停用 AI；只允許套用透過 update_tasks 寫入 tasks；自用 key 以 metrics_ 開頭且有 key 的輸入不傳 value。
+
+【4. tests/test_c.py】
+- 新增案例 35、36、37。
+- 加入 est_hours 為 null 的任務不計入負載率與完成率的檢查。
+- 預期值照 spec 17，執行 python run_tests.py 且 test_c 全過。
+
+【5. 畫面確認】
+- 執行 streamlit run app.py，載入 Demo 到分頁 3 按「分配」確認摘要、估計值標示、圖表上限與順序、佔比、AI 對話套用效果、套用、復原、不要與清除；暫時修改 ai/chat.py 後測試，再還原且不 commit。
+
+【6. docs/ai-log/C.md】
+- 新增紀錄 #4，依這次提示詞與實際程式、測試、畫面驗收紀錄。
+
+【提交】
+- commit 訊息用中文、不加 AI 署名；push 到 feat-C-v2、開 PR，列出修改與測試結果，等待 A 審查，不自行合併。
+```
+
+- **使用的技巧**：對照 spec 逐項拆成公平指標函式、畫面呈現、案例與狀態回呼，再用完整測試及 Streamlit Demo 做觀察驗證；AI 換人建議先複製任務資料計算效果，不直接修改原資料。
+- **AI 幫了什麼**：補齊工作量／時間佔比、總負擔與白話總結函式；修正 est_hours 為 null 的負載率與完成率邊界；重做分頁 3 下半的圖表、提示與詳細數據；接上分工意見對話、效果預覽、套用、復原、不要與清除；新增案例 35–37並撰寫紀錄草稿。
+- **我們的判斷**：接受由每個任務的 est_hours 累加工作量，再以全組已分配工時或參與者可用工時作分母；實際工時相除只出現在進度偏差，不把佔比分母混進去。時間佔比只計可用工時大於 0 的組員，符合只比較參與者。y 軸上限取 1 與最高負載率乘 1.1 的較大值，圖會保留超載空間；未參與者保留為 0 且標示。白話落差不列姓名，避免畫面變成排名；只有超載情況依組員名單列姓名。任何 active 組員 weekly_hours 為 null 時，在總結與超載提示加估計值標示。套用前先算並顯示任務換人、白話摘要與負載率前後值，讓組長確認效果；套用後把被換任務改 assignee 且設 locked，代表組長手動指定並避免 AI 或分配自動覆蓋。測試與畫面確認中沒有要求我否決或另外修改規格指定內容。
+- **學到什麼**：v2.0 的公平指標需要把「負載、工作量佔比、時間佔比、實績偏差」分開計算，不能用同一個分母；這次也學到 Streamlit 的對話狀態要在送出後先停用並保留 pending message，處理完再清 running key，才能避免連按與重跑時重複送出。效果預覽應在複本上計算，只有套用時才透過 update_tasks 寫回，能讓恢復與共用資料規則都一致。
