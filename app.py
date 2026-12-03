@@ -509,8 +509,15 @@ def _render_progress_line():
         step_time = f"② 可用時間 ✅ {len(filled)}/{len(active_members)} 人已填"
     else:
         step_time = f"② 可用時間 ⚠️ {len(filled)}/{len(active_members)} 人已填（沒填的以平均估算）"
-    assigned = any(task.get("assignee") for task in tasks)
-    step_assign = "③ 分配 ✅ 已分配" if assigned else "③ 分配 ⬜ 尚未分配"
+    # 只看還沒完成、有工時的任務：已完成的任務有負責人，不代表其他任務都分好了
+    assignable = [task for task in tasks if task.get("status") != "done" and task.get("est_hours") is not None]
+    unassigned = [task for task in assignable if not task.get("assignee")]
+    if not any(task.get("assignee") for task in tasks):
+        step_assign = "③ 分配 ⬜ 尚未分配"
+    elif unassigned:
+        step_assign = f"③ 分配 ⚠️ 還有 {len(unassigned)} 個未指派"
+    else:
+        step_assign = "③ 分配 ✅ 已分配"
     st.markdown(f"{step_tasks}　→　{step_time}　→　{step_assign}")
 
     project = st.session_state["project"]

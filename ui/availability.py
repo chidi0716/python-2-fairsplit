@@ -298,8 +298,7 @@ def _call_ai(member_id):
         st.session_state[result_key] = (None, ["請先輸入一句話描述"])
         return
     project = st.session_state["project"]
-    names = [member["name"] for member in st.session_state["members"]]
-    result, messages = parse_availability_with_ai(text, names, project["start"], project["deadline"])
+    result, messages = parse_availability_with_ai(text, project["start"], project["deadline"])
     st.session_state[result_key] = (result, messages)
 
 

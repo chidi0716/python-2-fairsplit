@@ -219,7 +219,9 @@ def _render_ai_explanation(column, tasks, after_tasks, remaining):
         after = {task["id"]: task.get("assignee") for task in after_tasks}
         metrics = {"before": _metrics(tasks, remaining), "after": _metrics(after_tasks, remaining)}
         with st.spinner("AI 處理中…"):
-            explanation = explain_reassign_with_ai(before, after, metrics)
+            # 直接用組員姓名說明（spec 6 第 4 項；專案不做去識別化）
+            names = {member["id"]: member["name"] for member in st.session_state["members"]}
+            explanation = explain_reassign_with_ai(before, after, metrics, names)
         st.session_state["reassign_ai_running"] = False
         st.session_state["reassign_explanation"] = explanation or "AI 暫時無法說明，請直接參考上方的前後比較。"
     if st.session_state.get("reassign_explanation"):
