@@ -163,6 +163,16 @@ def _render_suggestion(tasks, members, remaining, suggestion):
             "剩下的時間": f"{remaining.get(member_id, 0):.1f} 小時",
         })
     st.dataframe(pd.DataFrame(compare), hide_index=True)
+    # 只能移一部分時，說清楚採用後誰還是做不完、差多少，免得以為採用後就沒問題（spec 4.7）
+    still_short = [
+        (member["name"], after_work[member["id"]] - remaining.get(member["id"], 0))
+        for member in members
+        if after_work.get(member["id"], 0) > remaining.get(member["id"], 0)
+    ]
+    if still_short:
+        detail = "、".join(f"{name}還差 {gap:.1f} 小時" for name, gap in still_short)
+        st.warning(f"採用後仍做不完：{detail}，其他人接不下剩下的任務。"
+                   "可以延後截止日、刪減任務、請大家增加時間，或到「任務」分頁把大任務拆給多人。")
 
     adopt_column, explain_column, _ = st.columns([1, 1, 3])
     adopt_column.button("採用", type="primary", on_click=_adopt, args=(suggestion,), width="stretch")

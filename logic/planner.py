@@ -277,30 +277,33 @@ def reassign_unfinished(tasks, members, start, today, deadline):
             if not movable_tasks:
                 break
 
-            fitting_tasks = [
-                task for task in movable_tasks if task["est_hours"] >= excess
-            ]
-            if fitting_tasks:
-                task_to_move = min(
-                    fitting_tasks,
-                    key=lambda task: task["est_hours"],
-                )
-            else:
-                task_to_move = max(
-                    movable_tasks,
-                    key=lambda task: task["est_hours"],
-                )
-
-            task_hours = task_to_move["est_hours"]
-            possible_receivers = [
-                candidate_id
-                for candidate_id in member_ids
-                if candidate_id != member_id
-                and remaining_capacities[candidate_id] > 0
-                and remaining_work[candidate_id] + task_hours
-                <= remaining_capacities[candidate_id]
-            ]
-            if not possible_receivers:
+            # 依優先順序逐一試：先試工時 ≥ 超出量的任務（由小到大），再試其他任務（由大到小）；
+            # 第一個有人接得下的就移過去，全部都沒人接得下才停止處理這位組員（spec 4.7 第 2、3 步）
+            fitting_tasks = sorted(
+                (task for task in movable_tasks if task["est_hours"] >= excess),
+                key=lambda task: task["est_hours"],
+            )
+            other_tasks = sorted(
+                (task for task in movable_tasks if task["est_hours"] < excess),
+                key=lambda task: task["est_hours"],
+                reverse=True,
+            )
+            task_to_move = None
+            possible_receivers = []
+            for candidate_task in fitting_tasks + other_tasks:
+                task_hours = candidate_task["est_hours"]
+                possible_receivers = [
+                    candidate_id
+                    for candidate_id in member_ids
+                    if candidate_id != member_id
+                    and remaining_capacities[candidate_id] > 0
+                    and remaining_work[candidate_id] + task_hours
+                    <= remaining_capacities[candidate_id]
+                ]
+                if possible_receivers:
+                    task_to_move = candidate_task
+                    break
+            if task_to_move is None:
                 break
 
             receiver = possible_receivers[0]
