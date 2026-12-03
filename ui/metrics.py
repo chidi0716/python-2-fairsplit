@@ -1,31 +1,237 @@
 # 分頁 3 下半：圖表與指標（負責：C）
 # 規格：docs/spec.md 第 16 節，函式名稱、參數與回傳型別須完全一致。
 
+from datetime import date
+
 import altair as alt
 import pandas as pd
 import streamlit as st
 
+from ai.chat import chat_about_assignment
+from logic.export import build_chat_context
 from logic.fairness import (
     calc_load_rates,
     calc_progress,
+    calc_time_share,
+    calc_total_burden,
+    calc_work_share,
+    estimate_bias,
     find_overload,
     format_load_formula,
     gini,
     max_min_ratio,
     std_dev,
-    estimate_bias,
+    summarize_fairness,
 )
+from ui.state import update_tasks
+
+
+def _queue_metrics_message():
+    message = st.session_state.get("metrics_chat_input")
+    if message and not st.session_state.get("metrics_ai_running", False):
+        st.session_state["metrics_pending_message"] = message
+        st.session_state["metrics_ai_running"] = True
+
+
+def _apply_pending_changes():
+    changes = st.session_state.get("metrics_pending_changes", {})
+    if not changes:
+        return
+
+    members = st.session_state["members"]
+    names = {member["id"]: member["name"] for member in members}
+    new_tasks = []
+    applied_changes = []
+    for task in st.session_state["tasks"]:
+        updated_task = dict(task)
+        member_id = changes.get(task.get("id"))
+        if member_id is not None and task.get("status") != "done":
+            updated_task["assignee"] = member_id
+            updated_task["locked"] = True
+            applied_changes.append(
+                f"{task.get('title', task['id'])} → {names.get(member_id, member_id)}"
+            )
+        new_tasks.append(updated_task)
+
+    if applied_changes:
+        update_tasks(new_tasks, undo_label="AI 換人建議")
+        history = st.session_state.setdefault("metrics_chat_history", [])
+        history.append({
+            "role": "user",
+            "content": f"（組長已套用：{'、'.join(applied_changes)}）",
+        })
+    st.session_state.pop("metrics_pending_changes", None)
+
+
+def _discard_pending_changes():
+    history = st.session_state.setdefault("metrics_chat_history", [])
+    history.append({
+        "role": "user",
+        "content": "（組長沒有套用這次的建議）",
+    })
+    st.session_state.pop("metrics_pending_changes", None)
+
+
+def _clear_metrics_chat():
+    st.session_state["metrics_chat_history"] = []
+    st.session_state.pop("metrics_pending_changes", None)
+
+
+def _format_hours(hours):
+    return f"{hours:.1f}".rstrip("0").rstrip(".")
+
+
+def _estimated_hours_note(members):
+    if any(
+        member.get("active", True) and member.get("weekly_hours") is None
+        for member in members
+    ):
+        return "（時數是估計值）"
+    return ""
+
+
+def _tasks_with_changes(tasks, changes):
+    updated_tasks = []
+    for task in tasks:
+        updated_task = dict(task)
+        member_id = changes.get(task.get("id"))
+        if member_id is not None and task.get("status") != "done":
+            updated_task["assignee"] = member_id
+        updated_tasks.append(updated_task)
+    return updated_tasks
+
+
+def _show_pending_effects(changes, tasks, members, capacities, names, estimated_note):
+    proposed_tasks = _tasks_with_changes(tasks, changes)
+    current_rates = calc_load_rates(tasks, capacities)
+    proposed_rates = calc_load_rates(proposed_tasks, capacities)
+    current_overload = find_overload(current_rates)
+    proposed_overload = find_overload(proposed_rates)
+
+    st.markdown("**套用後的效果**")
+    task_by_id = {task.get("id"): task for task in tasks}
+    for task_id, member_id in changes.items():
+        task = task_by_id.get(task_id)
+        if task is None:
+            continue
+        old_member = names.get(task.get("assignee"), task.get("assignee") or "未指派")
+        new_member = names.get(member_id, member_id)
+        st.write(f"{task.get('title', task_id)}：{old_member} → {new_member}")
+
+    st.write(
+        "套用前：" + summarize_fairness(current_rates, current_overload, names)
+        + estimated_note
+    )
+    st.write(
+        "套用後：" + summarize_fairness(proposed_rates, proposed_overload, names)
+        + estimated_note
+    )
+
+    for member in members:
+        member_id = member["id"]
+        if capacities.get(member_id, 0) <= 0:
+            before_text = after_text = "未參與"
+        else:
+            before_text = f"{current_rates.get(member_id, 0):.2f}"
+            after_text = f"{proposed_rates.get(member_id, 0):.2f}"
+        st.write(f"**{member['name']}**：負載率 {before_text} → {after_text}")
+
+    if proposed_overload:
+        overloaded_names = "、".join(
+            names.get(member_id, member_id)
+            for member_id in names
+            if member_id in proposed_overload
+        )
+        st.warning(f"套用後仍有人超載：{overloaded_names}")
+
+    apply_column, discard_column = st.columns(2)
+    disabled = (
+        not st.session_state.get("settings", {}).get("ai_enabled", False)
+        or st.session_state.get("metrics_ai_running", False)
+    )
+    apply_column.button(
+        "套用",
+        key="metrics_apply_changes",
+        type="primary",
+        on_click=_apply_pending_changes,
+        disabled=disabled,
+        width="stretch",
+    )
+    discard_column.button(
+        "不要",
+        key="metrics_discard_changes",
+        on_click=_discard_pending_changes,
+        disabled=disabled,
+        width="stretch",
+    )
+
+
+def _render_metrics_chat(project, members, tasks, capacities, names, estimated_note):
+    st.session_state.setdefault("metrics_chat_history", [])
+    with st.expander("問 AI 對分工的意見"):
+        history = st.session_state["metrics_chat_history"]
+        for entry in history:
+            with st.chat_message(entry["role"]):
+                st.markdown(entry["content"])
+
+        settings = st.session_state["settings"]
+        ai_enabled = settings.get("ai_enabled", False)
+        if not ai_enabled:
+            st.info("AI 功能已關閉")
+
+        running = st.session_state.get("metrics_ai_running", False)
+        st.chat_input(
+            "詢問分工或請 AI 提出換人建議",
+            key="metrics_chat_input",
+            on_submit=_queue_metrics_message,
+            disabled=not ai_enabled or running,
+        )
+
+        changes = st.session_state.get("metrics_pending_changes")
+        if changes:
+            _show_pending_effects(
+                changes, tasks, members, capacities, names, estimated_note
+            )
+
+        st.button(
+            "清除對話",
+            key="metrics_clear_chat",
+            on_click=_clear_metrics_chat,
+            disabled=running,
+        )
+
+        message = st.session_state.get("metrics_pending_message")
+        if message:
+            history = st.session_state["metrics_chat_history"]
+            history.append({"role": "user", "content": message})
+            previous_history = history[:-1]
+            context = build_chat_context(
+                project, members, tasks, capacities, date.today().isoformat()
+            )
+            try:
+                with st.spinner("AI 處理中…"):
+                    reply, changes = chat_about_assignment(
+                        previous_history, context, message, tasks, members
+                    )
+            finally:
+                st.session_state["metrics_ai_running"] = False
+                st.session_state.pop("metrics_pending_message", None)
+
+            history.append({"role": "assistant", "content": reply})
+            if changes:
+                st.session_state["metrics_pending_changes"] = dict(changes)
+            st.rerun()
 
 
 def render_metrics_section():
-    """畫出分頁 3 下半：負載率長條圖、算式與公平指標（spec 3.1、4.4）。
+    """畫出分頁 3 下半的公平指標與分工意見（spec 3.1、4.4、5.3）。
     輸入：無（從 st.session_state 讀資料）
     輸出：無
     """
-    # 做什麼：讀取共用狀態並呈現公平指標；輸入：無；輸出：無。
     members = st.session_state["members"]
     tasks = st.session_state["tasks"]
     capacities = st.session_state["capacities"]
+    project = st.session_state["project"]
 
     st.subheader("公平指標")
     if not capacities:
@@ -34,84 +240,137 @@ def render_metrics_section():
 
     rates = calc_load_rates(tasks, capacities)
     member_progress, team_progress = calc_progress(tasks)
-    ratio = max_min_ratio(rates)
+    work_shares = calc_work_share(tasks)
+    time_shares = calc_time_share(capacities)
     overloaded_member_ids = find_overload(rates)
-    name_by_id = {member["id"]: member["name"] for member in members}
+    names = {member["id"]: member["name"] for member in members}
+    estimated_note = _estimated_hours_note(members)
+
+    summary = summarize_fairness(rates, overloaded_member_ids, names)
+    st.write(summary + estimated_note)
+    st.caption("負載率＝分到的工時 ÷ 有空的工時；超過 1 代表做不完")
 
     chart_rows = []
     for member in members:
         member_id = member["id"]
         capacity = capacities.get(member_id, 0)
-        if capacity > 0:
-            chart_rows.append({
-                "組員": member["name"],
-                "負載率": rates.get(member_id, 0),
-            })
-        else:
-            chart_rows.append({
-                "組員": member["name"],
-                "負載率": None,
-            })
+        chart_rows.append({
+            "組員": member["name"] if capacity > 0 else f"{member['name']}\n未參與",
+            "負載率": rates.get(member_id, 0),
+        })
 
     if chart_rows:
         chart_data = pd.DataFrame(chart_rows)
-        chart = alt.Chart(chart_data).mark_bar().encode(
-            x=alt.X("組員", sort=None, axis=alt.Axis(labelAngle=0)),
-            y="負載率",
-        ).properties(width="container")
+        axis_max = max(1, max(rates.values(), default=0) * 1.1)
+        y_encoding = alt.Y(
+            "負載率:Q",
+            scale=alt.Scale(domain=[0, axis_max]),
+            axis=alt.Axis(title="負載率"),
+        )
+        bars = alt.Chart(chart_data).mark_bar().encode(
+            x=alt.X("組員:N", sort=None, axis=alt.Axis(labelAngle=0)),
+            y=y_encoding,
+        )
+        reference_data = pd.DataFrame({"負載率": [1.0], "標籤": ["可用時間上限"]})
+        limit_rule = alt.Chart(reference_data).mark_rule(
+            strokeDash=[6, 4], color="#777777"
+        ).encode(
+            y=alt.Y("負載率:Q", scale=alt.Scale(domain=[0, axis_max])),
+        )
+        limit_label = alt.Chart(reference_data).mark_text(
+            align="left", dx=6, dy=-5, color="#555555"
+        ).encode(
+            x=alt.value(0),
+            y=alt.Y("負載率:Q", scale=alt.Scale(domain=[0, axis_max])),
+            text="標籤:N",
+        )
+        chart = alt.layer(bars, limit_rule, limit_label).properties(width="container")
         st.altair_chart(chart)
-    else:
-        st.info("目前沒有組員可顯示負載率。")
 
     for member in members:
         member_id = member["id"]
         member_name = member["name"]
         capacity = capacities.get(member_id, 0)
         assigned_hours = 0
+        assigned_task_count = 0
         for task in tasks:
             if task.get("assignee") == member_id:
-                assigned_hours += task.get("est_hours", 0)
+                assigned_task_count += 1
+                estimated_hours = task.get("est_hours")
+                if estimated_hours is not None:
+                    assigned_hours += estimated_hours
 
         if capacity <= 0:
-            st.write(f"**{member_name}**：未參與分配")
+            load_text = "未參與"
+            time_text = "未參與"
         else:
-            load_rate = rates.get(member_id, 0)
-            st.write(f"**{member_name}**：負載率 {load_rate:.2f}")
-        st.caption(format_load_formula(assigned_hours, capacity))
-
-    ratio_column, progress_column = st.columns(2)
-    if ratio is None:
-        ratio_column.metric("最大最小比", "—")
-        ratio_column.caption("有組員負載率為 0，無法計算最大最小比。")
-    else:
-        ratio_column.metric("最大最小比", f"{ratio:.2f}")
-        difference_percent = (ratio - 1) * 100
-        ratio_column.caption(
-            f"組內最高負載率約為最低負載率的 {ratio:.2f} 倍，差距約 {difference_percent:.0f}%。"
+            load_text = f"負載率 {rates.get(member_id, 0):.2f}"
+            time_text = f"{time_shares.get(member_id, 0) * 100:.0f}%"
+        work_text = f"{work_shares.get(member_id, 0) * 100:.0f}%"
+        formula = format_load_formula(assigned_hours, capacity)
+        st.write(
+            f"**{member_name}**：{load_text}；{formula}；"
+            f"工作量佔比 {work_text} ／時間佔比 {time_text}"
         )
 
+        if capacity > 0 and assigned_task_count == 0:
+            st.info(f"{member_name}目前沒有分到任務")
+
     if team_progress is None:
-        progress_column.metric("全組完成率", "—")
+        st.metric("全組完成率", "—")
     else:
-        progress_column.metric("全組完成率", f"{team_progress:.1%}")
+        st.metric("全組完成率", f"{team_progress:.1%}")
 
     for member_id in overloaded_member_ids:
-        member_name = name_by_id.get(member_id, member_id)
-        st.warning(f"{member_name}：超過可用時間")
+        member_name = names.get(member_id, member_id)
+        st.warning(f"{member_name}：超過可用時間{estimated_note}")
 
+    total_task_hours = sum(
+        task["est_hours"] for task in tasks if task.get("est_hours") is not None
+    )
+    total_capacity = sum(capacities.values())
+    if total_task_hours > total_capacity:
+        shortfall = total_task_hours - total_capacity
+        st.info(
+            f"還差 {_format_hours(shortfall)} 小時：延後截止日、刪減任務或請大家增加時間"
+        )
+
+    largest_capacity = max(capacities.values(), default=0)
+    for task in tasks:
+        estimated_hours = task.get("est_hours")
+        if estimated_hours is not None and estimated_hours > largest_capacity:
+            st.info(
+                f"「{task['title']}」比任何人的可用時間都多，建議拆給多人"
+            )
+
+    ratio = max_min_ratio(rates)
     member_biases = estimate_bias(tasks)
     with st.expander("詳細數據"):
         detail_column_1, detail_column_2 = st.columns(2)
-        detail_column_1.metric("標準差", f"{std_dev(rates):.2f}")
+        if ratio is None:
+            detail_column_1.metric("最大最小比", "—")
+            detail_column_1.caption("有組員負載率為 0，無法計算最大最小比。")
+        else:
+            detail_column_1.metric("最大最小比", f"{ratio:.2f}")
+            difference_percent = (ratio - 1) * 100
+            detail_column_1.caption(
+                f"組內最高負載率約為最低負載率的 {ratio:.2f} 倍，"
+                f"差距約 {difference_percent:.0f}%。"
+            )
+        detail_column_2.metric("標準差", f"{std_dev(rates):.2f}")
         detail_column_2.metric("Gini", f"{gini(rates):.2f}")
 
         for member in members:
             member_id = member["id"]
             capacity = capacities.get(member_id, 0)
             assigned_hours = 0
+            assigned_task_count = 0
             for task in tasks:
                 if task.get("assignee") == member_id:
-                    assigned_hours += task.get("est_hours", 0)
+                    assigned_task_count += 1
+                    estimated_hours = task.get("est_hours")
+                    if estimated_hours is not None:
+                        assigned_hours += estimated_hours
 
             progress = member_progress.get(member_id)
             progress_text = "—" if progress is None else f"{progress:.1%}"
@@ -129,5 +388,8 @@ def render_metrics_section():
                     bias_text = f"實際工時：過去平均少花 {rounded_percent}%"
             st.write(
                 f"**{member['name']}**：可用工時 {capacity:.1f} 小時；"
-                f"分配工時 {assigned_hours:.1f} 小時；完成率 {progress_text}；{bias_text}"
+                f"分配工時 {assigned_hours:.1f} 小時；任務數 {assigned_task_count}；"
+                f"完成率 {progress_text}；{bias_text}"
             )
+
+    _render_metrics_chat(project, members, tasks, capacities, names, estimated_note)

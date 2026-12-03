@@ -5,11 +5,15 @@ import sys
 from logic.fairness import (
     calc_load_rates,
     calc_progress,
+    calc_work_share,
+    calc_time_share,
+    calc_total_burden,
     find_overload,
     format_load_formula,
     estimate_bias,
     gini,
     max_min_ratio,
+    summarize_fairness,
     std_dev,
 )
 
@@ -89,6 +93,18 @@ def case_17():
     check("案例 17 m2 完成率為 0", member_progress["m2"] == 0)
     check("案例 17 全組完成率為 0.5", close_to(team_progress, 0.5))
     check("沒有已指派任務時完成率無法計算", calc_progress([]) == ({}, None))
+    tasks_with_unestimated = tasks + [
+        {"assignee": "m1", "est_hours": None, "status": "done"},
+    ]
+    rates = calc_load_rates(tasks_with_unestimated, {"m1": 8, "m2": 2})
+    progress, team_progress = calc_progress(tasks_with_unestimated)
+    check(
+        "est_hours 為 null 的任務不計入負載率與完成率",
+        rates == {"m1": 1.0, "m2": 1.0}
+        and close_to(progress["m1"], 0.625)
+        and close_to(progress["m2"], 0)
+        and close_to(team_progress, 0.5),
+    )
 
 
 def case_22():
@@ -117,6 +133,63 @@ def case_23():
     check("案例 23 不修改原任務", tasks == original_tasks)
 
 
+def case_35():
+    # 做什麼：驗證已完成工時使用實際值計算總負擔；輸入：案例 32 任務；輸出：無。
+    tasks = [
+        {"id": "T1", "assignee": "m1", "est_hours": 4, "actual_hours": 6, "status": "done"},
+        {"id": "T2", "assignee": "m1", "est_hours": 10, "status": "todo"},
+        {"id": "T3", "assignee": "m1", "est_hours": 6, "status": "todo"},
+        {"id": "T4", "assignee": "m2", "est_hours": 8, "status": "doing"},
+        {"id": "T5", "assignee": "m3", "est_hours": 4, "status": "todo"},
+        {"id": "T6", "assignee": "m2", "est_hours": 2, "status": "todo"},
+    ]
+    check("案例 35 總負擔為 m1 22、m2 10、m3 4",
+          calc_total_burden(tasks) == {"m1": 22, "m2": 10, "m3": 4})
+
+
+def case_36():
+    # 做什麼：驗證工作量與時間佔比；輸入：案例 36 任務及容量；輸出：無。
+    tasks = [
+        {"id": "T1", "assignee": "m1", "est_hours": 6},
+        {"id": "T2", "assignee": "m2", "est_hours": 4},
+        {"id": "T3", "assignee": None, "est_hours": 2},
+    ]
+    work_share = calc_work_share(tasks)
+    time_share = calc_time_share({"m1": 30, "m2": 10, "m3": 0})
+    check("案例 36 工作量佔比為 m1 0.6、m2 0.4",
+          set(work_share) == {"m1", "m2"}
+          and close_to(work_share["m1"], 0.6)
+          and close_to(work_share["m2"], 0.4))
+    check("案例 36 時間佔比為 m1 0.75、m2 0.25，排除 m3",
+          time_share.keys() == {"m1", "m2"}
+          and close_to(time_share["m1"], 0.75)
+          and close_to(time_share["m2"], 0.25))
+
+
+def case_37():
+    # 做什麼：驗證公平總結的四種文字；輸入：案例 37 指標；輸出：無。
+    names = {"m1": "小明", "m2": "小華"}
+    check(
+        "案例 37a 負載率接近時顯示平均總結",
+        summarize_fairness({"m1": 0.25, "m2": 0.22}, [], names)
+        == "分工平均：每人負載率在 0.22–0.25 之間，沒有人超過可用時間",
+    )
+    check(
+        "案例 37b 超載時顯示姓名",
+        summarize_fairness({"m1": 1.2, "m2": 0.5}, ["m1"], names)
+        == "小明的工作超過可用時間",
+    )
+    check(
+        "案例 37c 落差時不排名或列姓名",
+        summarize_fairness({"m1": 0.9, "m2": 0.3}, [], names)
+        == "分工有落差：負載率從 0.30 到 0.90，可以考慮調整",
+    )
+    check(
+        "案例 37d 沒有負載率時顯示尚未分配",
+        summarize_fairness({}, [], names) == "還沒有分配結果",
+    )
+
+
 def main():
     # 做什麼：執行 C 負責的驗收案例；輸入：無；輸出：失敗時以非 0 結束。
     print("== C 的驗收案例 ==")
@@ -127,6 +200,9 @@ def main():
     case_17()
     case_22()
     case_23()
+    case_35()
+    case_36()
+    case_37()
     if not all(results):
         sys.exit(1)
 

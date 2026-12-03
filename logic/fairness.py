@@ -10,7 +10,9 @@ def calc_load_rates(tasks, capacities):
         assigned_hours = 0
         for task in tasks:
             if task.get("assignee") == member_id:
-                assigned_hours += task.get("est_hours", 0)
+                estimated_hours = task.get("est_hours")
+                if estimated_hours is not None:
+                    assigned_hours += estimated_hours
 
         rates[member_id] = assigned_hours / capacity
     return rates
@@ -94,7 +96,9 @@ def calc_progress(tasks):
         if member_id is None:
             continue
 
-        hours = task.get("est_hours", 0)
+        hours = task.get("est_hours")
+        if hours is None:
+            continue
         member_hours[member_id] = member_hours.get(member_id, 0) + hours
         total_assigned_hours += hours
 
@@ -150,32 +154,95 @@ def estimate_bias(tasks):
 # ---------- v2.0 空殼（C 實作，spec 4.4、4.7、16.1） ----------
 
 def calc_work_share(tasks):
-    """（v2.0 空殼）每人分到的工時佔全組已分配工時的比例（spec 4.4）。
+    """每人分到的工時佔全組已分配工時的比例（spec 4.4）。
     輸入：tasks 任務 list[dict]
     輸出：dict（組員 id → 比例）
     """
-    return {}
+    member_hours = {}
+    for task in tasks:
+        member_id = task.get("assignee")
+        estimated_hours = task.get("est_hours")
+        if member_id is None or estimated_hours is None:
+            continue
+        member_hours[member_id] = member_hours.get(member_id, 0) + estimated_hours
+
+    total_hours = sum(member_hours.values())
+    if total_hours == 0:
+        return {}
+    return {
+        member_id: hours / total_hours
+        for member_id, hours in member_hours.items()
+    }
 
 
 def calc_time_share(capacities):
-    """（v2.0 空殼）每人可用工時佔全組可用工時的比例（spec 4.4）。
+    """每人可用工時佔全組可用工時的比例（spec 4.4）。
     輸入：capacities 可用工時 dict
     輸出：dict（組員 id → 比例）
     """
-    return {}
+    participating_capacities = {
+        member_id: capacity
+        for member_id, capacity in capacities.items()
+        if capacity > 0
+    }
+    total_capacity = sum(participating_capacities.values())
+    if total_capacity == 0:
+        return {}
+    return {
+        member_id: capacity / total_capacity
+        for member_id, capacity in participating_capacities.items()
+    }
 
 
 def calc_total_burden(tasks):
-    """（v2.0 空殼）每人整個專題的總負擔小時（spec 4.7）。
+    """每人整個專題的總負擔小時（spec 4.7）。
     輸入：tasks 任務 list[dict]
     輸出：dict（組員 id → 小時）
     """
-    return {}
+    member_burdens = {}
+    for task in tasks:
+        member_id = task.get("assignee")
+        if member_id is None:
+            continue
+
+        if task.get("status") == "done" and task.get("actual_hours") is not None:
+            hours = task["actual_hours"]
+        else:
+            hours = task.get("est_hours")
+        if hours is None:
+            continue
+        member_burdens[member_id] = member_burdens.get(member_id, 0) + hours
+    return member_burdens
 
 
 def summarize_fairness(rates, overload, names):
-    """（v2.0 空殼）一句白話總結（spec 4.4）。
+    """產生負載率白話總結（spec 4.4）。
     輸入：rates 負載率 dict；overload 超載組員 id list；names 組員 id → 姓名 dict
     輸出：str
     """
-    return "還沒有分配結果"
+    if not rates:
+        return "還沒有分配結果"
+
+    if overload:
+        ordered_overload = [
+            member_id for member_id in names if member_id in overload
+        ]
+        ordered_overload.extend(
+            member_id for member_id in overload if member_id not in names
+        )
+        member_names = "、".join(
+            names.get(member_id, member_id) for member_id in ordered_overload
+        )
+        return f"{member_names}的工作超過可用時間"
+
+    minimum_rate = min(rates.values())
+    maximum_rate = max(rates.values())
+    if maximum_rate - minimum_rate <= 0.2:
+        return (
+            f"分工平均：每人負載率在 {minimum_rate:.2f}–{maximum_rate:.2f} 之間，"
+            "沒有人超過可用時間"
+        )
+    return (
+        f"分工有落差：負載率從 {minimum_rate:.2f} 到 {maximum_rate:.2f}，"
+        "可以考慮調整"
+    )
