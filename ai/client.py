@@ -78,6 +78,8 @@ def call_ai(prompt, images=None, timeout=15):
             error_kind = "timeout"
         else:
             error_kind = "error"
+        # 先記下服務回傳的原因（例如 503 模型忙碌、400 參數不被接受），方便從終端機判斷問題
+        logger.warning("AI 錯誤原因：%s：%s", type(error).__name__, str(error)[:200])
         logger.warning("AI 呼叫失敗：%s", error_kind)
         return None, error_kind
 

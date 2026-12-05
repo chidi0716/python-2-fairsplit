@@ -5,9 +5,9 @@ from datetime import date, timedelta
 import streamlit as st
 
 from ai.availability import parse_availability_with_ai
-from logic.capacity import DEFAULT_WEEKLY_HOURS, effective_hours
+from logic.capacity import effective_hours
 from logic.task_ops import CATEGORIES
-from ui.state import update_tasks
+from ui.state import render_undo_buttons, update_tasks
 
 WEEKDAY_NAMES = ["一", "二", "三", "四", "五", "六", "日"]
 
@@ -27,16 +27,18 @@ def render_availability_tab():
         return
 
     _render_overview()
-    st.caption("修改後立即存檔，不用按確認。每週小時不知道就留空，會用其他人的平均估算；不用寫原因。")
+    # 「返回上一步」「取消返回」放在卡片右上方（spec 3.1）
+    render_undo_buttons("availability")
 
     hours_by_id = effective_hours(members)
     nobody_filled = all(
         member.get("weekly_hours") is None for member in members if member.get("active", True)
     )
-    columns = st.columns(2)
-    for index, member in enumerate(members):
-        with columns[index % 2]:
-            with st.container(border=True):
+    # 每兩人一列：同一列的卡片頂端對齊，畫面順序也和組員名單一致
+    for row_start in range(0, len(members), 2):
+        columns = st.columns(2)
+        for column, member in zip(columns, members[row_start : row_start + 2]):
+            with column.container(border=True):
                 _render_member_card(member, hours_by_id.get(member["id"], 0), nobody_filled)
 
 
@@ -102,7 +104,8 @@ def _render_member_card(member, effective, nobody_filled):
 
     hours_column, skills_column = st.columns([1, 2])
     hours = hours_column.number_input(
-        "每週可用小時", min_value=0.0, max_value=60.0, step=0.5, format="%.1f",
+        # value=None 才能清空：沒給時 Streamlit 會把空白變回最小值 0（初值由上面的 session_state 帶入）
+        "每週可用小時", value=None, min_value=0.0, max_value=60.0, step=0.5, format="%.1f",
         key=hours_key, placeholder="留空",
         on_change=_save_field, args=(member_id, "weekly_hours", hours_key),
     )
@@ -113,10 +116,10 @@ def _render_member_card(member, effective, nobody_filled):
 
     capacity = st.session_state["capacities"].get(member_id, 0)
     if hours is None:
-        source = f"預設值 {DEFAULT_WEEKLY_HOURS}" if nobody_filled else "其他人的平均"
-        st.caption(f"留空：以 {round(effective, 1):g} 小時估算（{source}）。專題期間可用工時約 {capacity:.1f} 小時")
+        source = "預設值" if nobody_filled else "其他人的平均"
+        st.caption(f"以 {round(effective, 1):g} 小時估算（{source}）・期間可用約 {capacity:.1f} 小時")
     else:
-        st.caption(f"專題期間可用工時約 {capacity:.1f} 小時")
+        st.caption(f"專題期間可用約 {capacity:.1f} 小時")
     if hours is not None and hours > HOURS_WARNING:
         st.warning(f"每週超過 {HOURS_WARNING} 小時，確定嗎？")
 
@@ -152,6 +155,7 @@ def _update_member(member_id, changes):
             name = member["name"]
         new_members.append(member)
     st.session_state["members"] = new_members
+    st.session_state["history_label"] = f"修改{name}的可用時間"
     st.toast(f"已儲存{name}的可用時間")
 
 
@@ -165,7 +169,7 @@ def _render_leave(member):
     """（內部用）請假日期：選一段期間加入，可加入多段；已加入的依連續日期分段顯示，可移除。"""
     member_id = member["id"]
     start, deadline = _project_dates()
-    st.markdown("**請假日期**（整天不能工作的日子；每週固定不能的日子請直接反映在每週小時）")
+    st.markdown("**請假日期**（整天沒空的日子；每週固定沒空的直接算進每週小時）")
 
     for first, last in _group_dates(member.get("unavailable_dates", [])):
         text_column, remove_column = st.columns([3, 1], vertical_alignment="center")
@@ -246,7 +250,7 @@ def _render_ai_parse(member):
     running_key = "availability_ai_running_" + member_id
     running = st.session_state.get(running_key, False)
 
-    st.markdown("**一句話描述**（選填，AI 幫你換成數字；不用寫原因）")
+    st.markdown("**一句話描述**（AI 換成每週小時與請假日期）")
     text_column, button_column = st.columns([3, 1], vertical_alignment="bottom")
     text_column.text_input(
         "一句話描述", key="availability_text_" + member_id, label_visibility="collapsed",
@@ -257,13 +261,15 @@ def _render_ai_parse(member):
         on_click=lambda: st.session_state.update({running_key: True}),
     )
     if not ai_enabled:
-        st.caption("AI 功能已關閉，請直接填上方欄位。")
+        st.caption("AI 功能已關閉")
 
     # 按下後的這次執行才呼叫 AI；按鈕已經畫成停用，處理中連按不會送出兩次（spec 3.1）
     if running:
         with st.spinner("AI 處理中…"):
             _call_ai(member_id)
         st.session_state[running_key] = False
+        # 按鈕在處理中時已經畫成停用，重跑一次才會恢復可按
+        st.rerun()
 
     result_key = "availability_ai_result_" + member_id
     pending = st.session_state.get(result_key)
@@ -282,7 +288,7 @@ def _render_ai_parse(member):
     if not parts:
         st.warning("AI 沒有從這句話找到每週小時或請假日期，請直接填上方欄位。")
         return
-    st.info("AI 解析結果：" + "；".join(parts) + "。按「套用」才會寫入。")
+    st.info("AI 解析結果：" + "；".join(parts))
     apply_column, discard_column = st.columns(2)
     apply_column.button("套用", key="availability_ai_apply_" + member_id, type="primary",
                         on_click=_apply_ai_result, args=(member_id,))

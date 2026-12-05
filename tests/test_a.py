@@ -9,7 +9,7 @@ import ui.state
 from logic.export import build_backup, build_chat_context, format_summary, format_week, normalize_data, parse_backup
 from logic.members import next_member_id, parse_member_names, remove_member
 from logic.storage import load_json, save_json
-from ui.state import undo_last, update_tasks
+from ui.state import redo_last, track_history, undo_last, update_tasks
 
 # 測試用的暫存資料夾，測完會刪掉
 TMP_DIR = Path(__file__).parent / "_tmp_test_a"
@@ -194,19 +194,67 @@ def case_40():
 
 
 def case_44_48():
-    """案例 44、48：可以復原的寫入，以及一般手動修改會清掉復原紀錄。"""
-    ui.state.st = SimpleNamespace(session_state={"tasks": [{"id": "T1"}], "tasks_version": 0, "undo": None})
+    """案例 44、48：返回上一步，以及連續返回多步。"""
+    base = {"project": {"name": "期末報告"}, "members": [{"id": "m1", "name": "小明"}],
+            "tasks": [{"id": "T1"}], "tasks_version": 0, "history": []}
+    ui.state.st = SimpleNamespace(session_state=dict(base))
     state = ui.state.st.session_state
+    track_history()
     update_tasks([{"id": "T1", "assignee": "m1"}], undo_label="分配")
+    track_history()
+    labels = [step["label"] for step in state["history"]]
     undo_last()
-    check("案例 44 復原：tasks 回到寫入前，undo 為 None，版本每次加 1",
-          state["tasks"] == [{"id": "T1"}] and state["undo"] is None and state["tasks_version"] == 2)
+    check("案例 44 返回上一步：記下「分配」，返回後 tasks 回到寫入前、歷史清空，版本每次加 1",
+          labels == ["分配"] and state["tasks"] == [{"id": "T1"}] and state["history"] == []
+          and state["tasks_version"] == 2)
 
+    ui.state.st = SimpleNamespace(session_state={**base, "availability_hours_m1": 6, "tasks_selected_task": "T1"})
+    state = ui.state.st.session_state
+    track_history()
     update_tasks(["A"], undo_label="分配")
+    track_history()
     update_tasks(["B"])
-    check("案例 48 手動修改清掉復原：第二次寫入後 undo 為 None", state["undo"] is None)
+    track_history()
+    state["members"] = [{"id": "m1", "name": "小華"}]
+    track_history()
+    labels = [step["label"] for step in state["history"]]
     undo_last()
-    check("案例 48 手動修改清掉復原：undo_last 不做事", state["tasks"] == ["B"])
+    first = state["members"][0]["name"] == "小明" and state["tasks"] == ["B"]
+    widget_cleared = "availability_hours_m1" not in state and state.get("tasks_selected_task") == "T1"
+    undo_last()
+    second = state["tasks"] == ["A"]
+    undo_last()
+    third = state["tasks"] == [{"id": "T1"}] and state["history"] == []
+    undo_last()
+    check("案例 48 連續返回：三步的名稱、依序返回到最初，再按不做事",
+          labels == ["分配", "修改任務", "修改組員與可用時間"] and first and second and third
+          and state["tasks"] == [{"id": "T1"}])
+    check("案例 48 返回後清掉從資料帶初值的輸入元件，其他暫存 key 保留", widget_cleared)
+
+
+def case_50():
+    """案例 50：取消返回，以及有新的修改後不能再取消返回。"""
+    base = {"project": {"name": "期末報告"}, "members": [], "tasks": ["最初"], "tasks_version": 0,
+            "history": [], "redo": []}
+    ui.state.st = SimpleNamespace(session_state=dict(base))
+    state = ui.state.st.session_state
+    track_history()
+    update_tasks(["A"], undo_label="分配")
+    track_history()
+    update_tasks(["B"], undo_label="拆分任務")
+    track_history()
+    undo_last()
+    undo_last()
+    back = state["tasks"] == ["最初"] and len(state["redo"]) == 2
+    redo_last()
+    again = (state["tasks"] == ["A"] and [step["label"] for step in state["history"]] == ["分配"]
+             and [step["label"] for step in state["redo"]] == ["拆分任務"])
+    update_tasks(["C"])
+    track_history()
+    cleared = state["redo"] == []
+    redo_last()
+    check("案例 50 取消返回：返回兩次再取消一次回到 A；有新的修改後清空，再按不做事",
+          back and again and cleared and state["tasks"] == ["C"])
 
 
 def case_47():
@@ -275,6 +323,7 @@ def main():
         case_39()
         case_40()
         case_44_48()
+        case_50()
         case_47()
         week_cases()
     finally:

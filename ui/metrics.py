@@ -300,16 +300,16 @@ def render_metrics_section():
                 if estimated_hours is not None:
                     assigned_hours += estimated_hours
 
+        # 算式最後就是負載率，不再另外重複寫一次
         if capacity <= 0:
-            load_text = "未參與"
+            load_text = "未參與（沒有可用時間）"
             time_text = "未參與"
         else:
-            load_text = f"負載率 {rates.get(member_id, 0):.2f}"
+            load_text = format_load_formula(assigned_hours, capacity)
             time_text = f"{time_shares.get(member_id, 0) * 100:.0f}%"
         work_text = f"{work_shares.get(member_id, 0) * 100:.0f}%"
-        formula = format_load_formula(assigned_hours, capacity)
         st.write(
-            f"**{member_name}**：{load_text}；{formula}；"
+            f"**{member_name}**：{load_text}；"
             f"工作量佔比 {work_text} ／時間佔比 {time_text}"
         )
 
@@ -352,11 +352,7 @@ def render_metrics_section():
             detail_column_1.caption("有組員負載率為 0，無法計算最大最小比。")
         else:
             detail_column_1.metric("最大最小比", f"{ratio:.2f}")
-            difference_percent = (ratio - 1) * 100
-            detail_column_1.caption(
-                f"組內最高負載率約為最低負載率的 {ratio:.2f} 倍，"
-                f"差距約 {difference_percent:.0f}%。"
-            )
+            detail_column_1.caption(f"最高負載率是最低的 {ratio:.2f} 倍")
         detail_column_2.metric("標準差", f"{std_dev(rates):.2f}")
         detail_column_2.metric("Gini", f"{gini(rates):.2f}")
 

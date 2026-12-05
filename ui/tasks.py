@@ -19,7 +19,7 @@ from logic.task_ops import (
     next_task_id,
     split_task,
 )
-from ui.state import update_tasks
+from ui.state import render_undo_buttons, update_tasks
 
 
 _DEFAULT_TASK_FIELDS = {
@@ -262,7 +262,11 @@ def render_tasks_tab():
             st.error("請先設定有效的截止日期")
             return
         weeks = max(1, math.ceil((deadline_date - date.today()).days / 7))
-        existing_titles = [task.get("title", "") for task in current_tasks]
+        # 補充模式連工時一起送，讓 AI 估新任務時和現有任務的尺度一致（spec 5.3）
+        existing_titles = [
+            {"title": task.get("title", ""), "est_hours": task.get("est_hours")}
+            for task in current_tasks
+        ]
         if mode == "replace":
             existing_titles = []
         st.session_state["tasks_ai_running"] = True
@@ -278,6 +282,7 @@ def render_tasks_tab():
                     st.session_state.get("tasks_attachment_text", ""),
                     st.session_state.get("tasks_attachment_images", []),
                     mode,
+                    current_project.get("start"),
                 )
             for message in messages:
                 st.warning(message)
@@ -290,47 +295,55 @@ def render_tasks_tab():
         finally:
             st.session_state["tasks_ai_running"] = False
 
-    if not tasks:
-        if st.button("AI 拆任務", disabled=ai_disabled, key="tasks_split_button"):
+    # 對話框只在按下按鈕的那次打開；取消要重跑整個畫面才會關掉（spec 3.1）
+    @st.dialog("AI 拆任務")
+    def choose_split_mode():
+        mode_label = st.radio(
+            "選擇拆解方式",
+            ["補充缺少的任務", "全部重新拆"],
+            index=0,
+            key="tasks_split_mode",
+        )
+        if mode_label == "全部重新拆":
+            removable = [
+                task
+                for task in tasks
+                if not task.get("locked") and task.get("status") != "done"
+            ]
+            kept = [task for task in tasks if task not in removable]
+            if removable:
+                st.markdown("以下任務會被刪除：\n" + "\n".join(f"- {task.get('title', '')}" for task in removable))
+            # 固定與已完成的任務不會被刪（spec 5.4），列出來免得組長以為漏掉
+            if kept:
+                st.markdown(
+                    "以下任務會保留：\n"
+                    + "\n".join(
+                        f"- {task.get('title', '')}（{'已完成' if task.get('status') == 'done' else '已固定'}）"
+                        for task in kept
+                    )
+                )
+        confirm_label = (
+            "開始補充"
+            if mode_label == "補充缺少的任務"
+            else "確認並重新拆任務"
+        )
+        confirm_column, cancel_column = st.columns(2)
+        if confirm_column.button(
+            confirm_label,
+            type="primary",
+            disabled=ai_disabled,
+            key="tasks_split_confirm",
+            width="stretch",
+        ):
+            run_split("add" if mode_label == "補充缺少的任務" else "replace")
+        if cancel_column.button("取消", key="tasks_split_cancel", width="stretch"):
+            st.rerun()
+
+    if st.button("AI 拆任務", disabled=ai_disabled, key="tasks_split_button"):
+        if tasks:
+            choose_split_mode()
+        else:
             run_split("replace")
-    else:
-        if st.button("AI 拆任務", disabled=ai_disabled, key="tasks_split_button"):
-            st.session_state["tasks_show_split_dialog"] = True
-
-    if st.session_state.get("tasks_show_split_dialog", False) and tasks:
-        @st.dialog("AI 拆任務")
-        def choose_split_mode():
-            mode_label = st.radio(
-                "選擇拆解方式",
-                ["補充缺少的任務", "全部重新拆"],
-                index=0,
-                key="tasks_split_mode",
-            )
-            if mode_label == "全部重新拆":
-                removable = [
-                    task
-                    for task in tasks
-                    if not task.get("locked") and task.get("status") != "done"
-                ]
-                st.write("以下任務會被刪除：")
-                for task in removable:
-                    st.write(f"- {task.get('title', '')}")
-            confirm_label = (
-                "開始補充"
-                if mode_label == "補充缺少的任務"
-                else "確認並重新拆任務"
-            )
-            if st.button(
-                confirm_label,
-                disabled=ai_disabled,
-                key="tasks_split_confirm",
-            ):
-                st.session_state["tasks_show_split_dialog"] = False
-                run_split("add" if mode_label == "補充缺少的任務" else "replace")
-            if st.button("取消", key="tasks_split_cancel"):
-                st.session_state["tasks_show_split_dialog"] = False
-
-        choose_split_mode()
 
     tasks = st.session_state.get("tasks", [])
     tasks_by_id = {task.get("id"): task for task in tasks}
@@ -349,7 +362,8 @@ def render_tasks_tab():
                 "id": task.get("id"),
                 "title": task.get("title", ""),
                 "est_hours": task.get("est_hours"),
-                "ai": "AI" if task.get("est_source") == "ai" else "",
+                # 工時留空顯示「待估」、AI 估的標「AI 估計」（spec 3.1）；表格本身的空值只能顯示 None
+                "ai": "待估" if task.get("est_hours") is None else ("AI 估計" if task.get("est_source") == "ai" else ""),
                 "category": task.get("category") or "",
                 "due_date": due_date,
                 "locked": bool(task.get("locked", False)),
@@ -374,6 +388,8 @@ def render_tasks_tab():
         editor_data["due_date"],
         errors="coerce",
     )
+    # 表格右上方的「返回上一步」「取消返回」，和其他表格共用同一份歷史（spec 3.1）
+    render_undo_buttons("tasks")
     task_editor = st.data_editor(
         editor_data,
         column_order=[
@@ -395,7 +411,7 @@ def render_tasks_tab():
                 required=False,
             ),
             "ai": st.column_config.TextColumn(
-                "AI",
+                "備註",
                 width="small",
                 disabled=True,
             ),
@@ -415,8 +431,7 @@ def render_tasks_tab():
         key="tasks_editor_" + str(st.session_state.get("tasks_version", 0)),
     )
     st.caption(
-        "在表格最下面的空白列輸入任務名稱與工時即可新增；"
-        "勾選列最左側的方格後，按鍵盤 Delete 或表格右上角的垃圾桶圖示即可刪除。"
+        "在最下面的空白列輸入即可新增；勾選最左側方格後按 Delete 或垃圾桶刪除。"
     )
 
     edited_rows = task_editor.to_dict("records")
@@ -489,6 +504,9 @@ def render_tasks_tab():
 
     if blank_title_found:
         st.warning("名稱空白的列不會新增；其他任務的修改已照常寫入")
+    # 表格依截止日排序顯示，寫回時保持原本的順序（新任務放最後），只是排序不同不算修改
+    original_order = {task.get("id"): index for index, task in enumerate(tasks)}
+    updated_tasks.sort(key=lambda task: original_order.get(task.get("id"), len(original_order)))
     if updated_tasks != tasks:
         update_tasks(updated_tasks)
         st.toast("已儲存任務")
@@ -516,9 +534,18 @@ def render_tasks_tab():
             st.session_state["tasks_ai_running"] = True
             try:
                 with st.spinner("AI 處理中…"):
+                    # 送專題背景（組員、已有工時的任務）與附件文字，AI 才有估計的尺度（spec 5.3）
                     estimates, messages = estimate_hours_with_ai(
                         project.get("description", ""),
                         [task.get("title", "") for task in unestimated_tasks],
+                        build_chat_context(
+                            project,
+                            st.session_state.get("members", []),
+                            tasks,
+                            st.session_state.get("capacities", {}),
+                            date.today().isoformat(),
+                        ),
+                        st.session_state.get("tasks_attachment_text", ""),
                     )
                 for message in messages:
                     st.warning(message)
@@ -553,7 +580,7 @@ def render_tasks_tab():
             selected_id = tasks[0]["id"]
             st.session_state["tasks_selected_task"] = selected_id
         split_column, count_column, split_button_column, all_button_column = st.columns(
-            [3, 1, 1, 1]
+            [3, 1, 1, 1], vertical_alignment="bottom"
         )
         selected_id = split_column.selectbox(
             "選擇任務",
@@ -703,3 +730,5 @@ def render_tasks_tab():
                     st.session_state["tasks_pending_tasks"] = proposed_tasks
             finally:
                 st.session_state["tasks_ai_running"] = False
+            # 對話紀錄與修改預覽畫在輸入框上方，要重跑一次才看得到這次的回覆
+            st.rerun()

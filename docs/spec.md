@@ -134,12 +134,12 @@ flowchart LR
 
 | 區域 | 元件 | 內容 | 負責 |
 |---|---|---|---|
-| 使用教學 | `st.dialog` 或主畫面卡片 | 沒有組員時自動出現；`settings.tutorial_seen` 為 true 後不再自動出現，側欄「使用教學」按鈕可重開。三步驟：① 專題名稱與起訖日 ② 一次貼上全組姓名（逗號、頓號或換行分隔，重複與空白略過）③ 三個分頁的用法 | A |
-| 主畫面頂端 | `markdown`、`tabs` | 會變的使用狀態：「① 任務 ✅ 12 個 → ② 可用時間 ⚠️ 3/4 人已填 → ③ 分配 ⬜ 尚未分配」；專題進行中顯示「專題進行中：第 2 週／共 4 週」（週次算法見 4.7） | A |
-| 側欄 | `text_input`、`date_input`、按鈕、`expander` | 頂端「專題期間 11/30–12/27（第 1 週／共 4 週）」；專題名稱、起始日、截止日；組員名單（新增時可一次貼上多人；每人的「編輯」可改名、刪除，按下前先寫出會改哪些；做過任務的人改為「不再參與」，可再「恢復參與」；專題開始後新增的組員問「從哪天開始參與」，預設今天）；「資料備份」區（下載備份、還原備份）；「新專題」（先提示下載備份，確認後清空並打開使用教學）；「試用範例」區（兩個按鈕：「剛開始分工」與「專題進行中（第 2 週）」，載入 `data/demo/` 並把日期平移成起始日為今天或 7 天前；後者先用貪心法分配好並把一個任務設為進行中；會覆蓋目前資料）；「使用教學」「資料使用說明」按鈕 | A |
-| 分頁 1「任務」 | `text_area`、`file_uploader`、按鈕、`data_editor`、`chat_input` | 專題描述（少於 15 字時提示「描述越具體，AI 拆的任務越貼近你們的專題」）；上傳檔案（png、jpg、txt、pdf、pptx，可多個，只在這次使用中，不存檔）；「AI 拆任務」（沒有任務時直接拆；已有任務時選「補充缺少的任務」（預設）或「全部重新拆」，後者先列出會刪除的任務再確認）；任務表（任務名稱、工時、類型、截止日、固定；工時留空顯示「待估」，AI 估的工時旁標「AI」；截止日晚於專題截止日或早於起始日時保留原日期，並在表格上方提示「○○的截止日不在專題期間內」；表格下方說明怎麼新增與刪除；依截止日排序）；有待估任務時顯示「AI 估計工時」；「拆給幾人」與「全員參與」（選任務後執行，4.6）；刪除已完成任務時先提醒；AI 對話（輸入要求，AI 提出修改，顯示差異，按「套用」才寫入；可接續對話、有「清除對話」，規則見 5.3「AI 對話的共同規則」） | D |
-| 分頁 2「可用時間」 | 每位組員一張卡片：`number_input`、`multiselect`、`expander` | 頂端總覽：「任務共 56 小時（另有 2 個待估）；大家可用 48 小時，還差 8 小時；平均每人每週約需 7 小時」（任務工時含未指派、不含待估；可用工時為 `capacities` 總和；「平均每人每週約需」= 任務工時 ÷ 參與人數 n ÷ 專題天數 × 7，四捨五入到小數 1 位；可用工時足夠時把「還差 X 小時」換成「時間足夠」；沒有待估任務時不寫括號；有人用估計時數時加「（時數是估計值）」）；每張卡片：每週可用小時（可留空，留空時顯示「以 X 小時估算」）、擅長項目（多選）、可用工時；修改即存檔，不需按確認；超過 40 小時時提醒「確定嗎？」；「進階」收合：請假日期區間（可新增多段）、一句話 AI 解析（結果用藍色提示，按「套用」才寫入；失敗或略過用黃色）、這段期間不參與（按下後先列出他負責的未完成任務，確認後把 `active` 設為 false，這些任務改為未指派並取消固定，與 `remove_member` 相同；之後可按「恢復參與」） | A |
-| 分頁 3 上半「分配」 | 按鈕、`data_editor`、`radio` | 主按鈕：沒有任何任務指派過時為「分配」，之後為「分配未指派的任務」；次要按鈕「全部重新分配」（先確認）；「復原上一步」（分配、全部重新分配、採用重排、AI 套用之後出現，按鈕寫出要復原的動作，例如「復原：分配」；之後只要有其他修改就消失，見 15.2 `undo`）；任務或可用時間在上次分配後有變動時提示「資料有變動，建議重新分配」；切換「依任務／依組員」：依任務是指派表（負責人、固定、狀態、實際工時、截止日唯讀），依組員是每人一區塊（任務清單、合計工時、任務數）；有未完成任務的負責人可用工時為 0 時警告「○○沒有可用時間，請改派」（手動指派或之後改成不參與都會出現）；有待估任務時提示「還有 N 個任務沒有工時，不會被分配」；「分工結果（純文字）」：勾選要包含的項目，`st.code` 一鍵複製並可下載 .txt | A |
+| 使用教學 | `st.dialog` 或主畫面卡片 | 沒有組員時自動出現；`settings.tutorial_seen` 為 true 後不再自動出現，側欄「使用教學」按鈕可重開。三步驟（標題前用 Material 圖示，不用圈號數字或 emoji）：專題名稱與起訖日、一次貼上全組姓名（逗號、頓號或換行分隔，重複與空白略過）、三個分頁的用法 | A |
+| 主畫面頂端 | `columns`、`container(border=True)`、`tabs` | 會變的使用狀態：三張並排的步驟卡片「1 任務／2 可用時間／3 分配」，標題前用 Material 圖示表示狀態（完成綠色勾、待處理橘色驚嘆號、還沒開始灰色空心圓），下方一行說明，例如「12 個任務」「3/4 人已填，沒填的以平均估算」（都沒填時為「0/4 人已填，先以每人每週 6 小時估算」）「尚未分配」；「返回上一步」不放頂端，改放在每個表格旁（見分頁 1、2、3 上半）；專題進行中顯示「專題進行中：第 2 週／共 4 週」（週次算法見 4.7） | A |
+| 側欄 | `text_input`、`date_input`、按鈕、`expander` | 頂端「專題期間 11/30–12/27（第 1 週／共 4 週）」；專題名稱、起始日、截止日；組員名單（新增時可一次貼上多人；每人的「編輯」可改名、刪除，按下前先寫出會改哪些；做過任務的人改為「不再參與」，可再「恢復參與」；專題開始後新增的組員問「從哪天開始參與」，預設今天）；「資料備份」區（下載備份、還原備份）；「新專題」（先提示下載備份，確認後清空並打開使用教學）；「試用範例」區（三個按鈕：「只有專題說明與組員」「剛開始分工」與「專題進行中（第 2 週）」，載入 `data/demo/` 並把日期平移成起始日為今天或 7 天前；第一個不載入任務，組員只留名字（不填時數、擅長與請假），從 AI 拆任務開始體驗；第三個先用貪心法分配好並把一個任務設為進行中；會覆蓋目前資料）；「使用教學」「資料使用說明」按鈕 | A |
+| 分頁 1「任務」 | `text_area`、`file_uploader`、按鈕、`data_editor`、`chat_input` | 專題描述（少於 15 字時提示「描述越具體，AI 拆的任務越貼近你們的專題」）；上傳檔案（png、jpg、txt、pdf、pptx，可多個，只在這次使用中，不存檔）；「AI 拆任務」（沒有任務時直接拆；已有任務時用對話框選「補充缺少的任務」（預設）或「全部重新拆」，後者先列出會刪除的任務與會保留的任務（已固定、已完成）再確認；取消、Esc、點對話框外或右上角 × 都會關閉，不會再自動跳出）；任務表（右上方有「返回上一步」「取消返回」，見 15.2；任務名稱、工時、類型、截止日、固定；工時留空時旁邊的「備註」欄顯示「待估」，AI 估的工時標「AI 估計」（表格本身的空值只能顯示 None，所以用備註欄說明）；截止日晚於專題截止日或早於起始日時保留原日期，並在表格上方提示「○○的截止日不在專題期間內」；表格下方說明怎麼新增與刪除；依截止日排序顯示，但寫回時保持原本順序，只是排序不同不算修改）；有待估任務時顯示「AI 估計工時」；「拆給幾人」與「全員參與」（選任務後執行，4.6）；刪除已完成任務時先提醒；AI 對話（輸入要求，AI 提出修改，顯示差異，按「套用」才寫入；可接續對話、有「清除對話」，規則見 5.3「AI 對話的共同規則」） | D |
+| 分頁 2「可用時間」 | 每位組員一張卡片：`number_input`、`multiselect`、`expander` | 卡片右上方有「返回上一步」「取消返回」（見 15.2）；頂端總覽：「任務共 56 小時（另有 2 個待估）；大家可用 48 小時，還差 8 小時；平均每人每週約需 7 小時」（任務工時含未指派、不含待估；可用工時為 `capacities` 總和；「平均每人每週約需」= 任務工時 ÷ 參與人數 n ÷ 專題天數 × 7，四捨五入到小數 1 位；可用工時足夠時把「還差 X 小時」換成「時間足夠」；沒有待估任務時不寫括號；有人用估計時數時加「（時數是估計值）」）；每張卡片：每週可用小時（可留空，留空時顯示「以 X 小時估算」）、擅長項目（多選）、可用工時；修改即存檔，不需按確認；超過 40 小時時提醒「確定嗎？」；「進階」收合：請假日期區間（可新增多段）、一句話 AI 解析（結果用藍色提示，按「套用」才寫入；失敗或略過用黃色）、這段期間不參與（按下後先列出他負責的未完成任務，確認後把 `active` 設為 false，這些任務改為未指派並取消固定，與 `remove_member` 相同；之後可按「恢復參與」） | A |
+| 分頁 3 上半「分配」 | 按鈕、`data_editor`、`radio` | 指派表右上方有「返回上一步」「取消返回」（和「依任務／依組員」同一列，見 15.2）；主按鈕：沒有任何任務指派過時為「分配」，之後為「分配未指派的任務」；次要按鈕「全部重新分配」（先確認）；分配後要回到分配前，用主畫面頂端共用的「返回上一步」（見主畫面頂端與 15.2 `history`）；任務或可用時間在上次分配後有變動時提示「資料有變動，建議重新分配」；切換「依任務／依組員」：依任務是指派表（負責人、固定、狀態、實際工時、截止日唯讀），依組員是每人一區塊（任務清單、合計工時、任務數）；有未完成任務的負責人可用工時為 0 時警告「○○沒有可用時間，請改派」（手動指派或之後改成不參與都會出現）；有待估任務時提示「N 個任務還沒有工時，不會分配；到「任務」分頁填工時或用 AI 估計」；「分工結果（純文字）」：勾選要包含的項目，`st.code` 一鍵複製並可下載 .txt | A |
 | 分頁 3 下半「公平指標」 | `altair_chart`、`metric`、`warning`、`expander` | 最上方一句白話總結（`summarize_fairness`；有任何組員的時數是用估計值補的（4.2 第 3、4 點）時，在總結後加「（時數是估計值）」，超載提示也加同一句）；一句說明「負載率＝分到的工時 ÷ 有空的工時；超過 1 代表做不完」；負載率長條圖（依組員名單順序、y 軸至少到 1、在 1 畫上限虛線、可用工時 0 的人保留位置並標「未參與」）；每人負載率與算式；每人「工作量佔比 vs 時間佔比」；全組完成率；超載提示；有人分到 0 個任務時提示「○○目前沒有分到任務」；問題附下一步（全組時間不夠：「還差 X 小時：延後截止日、刪減任務或請大家增加時間」；單一任務超過任何人的可用工時：「建議拆給多人」）；「詳細數據」收合（最大最小比、標準差、Gini、每人可用工時、分配工時、任務數、完成率、實際工時偏差）；AI 分工意見對話（可提出換人建議：先顯示「套用後」的白話總結與每人負載率前後比較，按「套用」才寫入，可復原；按「不要」就丟棄；可接續對話、有「清除對話」，規則見 5.3「AI 對話的共同規則」） | C |
 | 分頁 3「追進度」 | `expander`、按鈕 | 不是「專題進行中」（4.7）時不顯示；專題進行中時移到分頁 3 最上方。內容：提示先更新狀態與實際工時；落後判定；每人「總負擔」與「剩下的時間夠不夠」；低估提醒（4.7）；最少變動重排建議（列出要移動的任務）、前後比較、「採用」、「AI 說明原因」；無法改善時說明原因與下一步 | A |
 
@@ -272,11 +272,11 @@ C_i     = H_i ÷ 7 × 可用天數
 
 1. 只移動「未開始」、未固定的任務；進行中與已完成的任務不換人。原本沒有負責人的未開始任務也要分配。
 2. 依組員名單順序處理每位 r_i > R_i 的組員：當他仍做不完且還有可移動的任務時，從他的可移動任務中挑「工時 ≥ 超出量（r_i − R_i）的最小任務」；沒有這種任務就挑工時最大的任務。
-3. 把這個任務交給另一位 R_j > 0 的組員：條件是 r_j 加上這個任務後不超過 R_j；符合條件者中選「接下後總負擔率最低」者，並列依 4.3 第 4 步。沒有人符合時停止處理這位組員。
+3. 把這個任務交給另一位 R_j > 0 的組員：條件是 r_j 加上這個任務後不超過 R_j；符合條件者中選「接下後總負擔率最低」者，並列依 4.3 第 4 步。這個任務沒有人接得下時，依第 2 步的順序改試他下一個可移動的任務（先試其他工時 ≥ 超出量的任務，由小到大；再試其餘任務，由大到小）；全部都沒有人接得下時才停止處理這位組員（案例 51）。
 4. 原本沒有負責人的未開始任務，依工時由大到小，用第 3 步的方式分配。
 5. 回傳 dict（任務 id → 新組員 id），只含要換人或新指派的任務。空 dict 代表不需要或無法調整。
 
-畫面列出要移動的任務與前後比較；按「採用」才透過 `update_tasks` 寫入（可復原）。回傳空 dict 且仍有人做不完時，說明原因與下一步。
+畫面列出要移動的任務與前後比較；採用後仍有人做不完時，另外提醒「採用後仍做不完：○○還差 X 小時，其他人接不下剩下的任務」與下一步；按「採用」才透過 `update_tasks` 寫入（可復原）。回傳空 dict 且仍有人做不完時，說明原因與下一步。
 
 ---
 
@@ -286,7 +286,7 @@ C_i     = H_i ÷ 7 × 可用天數
 
 | 環節 | AI 做什麼 | Python 做什麼 | 人做什麼 |
 |---|---|---|---|
-| 任務拆解與工時估計 | 依專題描述、附件、截止日、人數與擅長分布，拆成 5–15 個任務、估工時並標類型；補充模式只補缺少的任務 | 寬鬆解析、逐項驗證、標示「AI」 | 修改、刪除、補充任務 |
+| 任務拆解與工時估計 | 依專題描述、附件、截止日、人數與擅長分布拆任務（數量依專題規模決定，不寫死）、估工時並標類型；補充模式只補缺少的任務 | 寬鬆解析、逐項驗證、標示「AI」 | 修改、刪除、補充任務 |
 | 估計待估工時 | 依專題描述替只有名稱的任務估工時 | 只補工時為 null 的任務 | 檢查並修改 |
 | 任務對話 | 依要求提出修改後的任務清單 | 驗證並顯示差異 | 按「套用」才寫入 |
 | 解析可用時間 | 把「週三週五晚上各 3 小時，12/1 要考試」轉成每週小時與請假日期 | 寬鬆解析、驗證範圍與日期 | 檢查後即存 |
@@ -306,15 +306,29 @@ C_i     = H_i ÷ 7 × 可用天數
 
 提示詞含 JSON 範例的大括號，組字時用 `str.replace`，或把 `{`、`}` 寫成 `{{`、`}}`，避免 `str.format` 出錯。
 
-**任務拆解**（`build_task_prompt(description, deadline, member_count, weeks, skill_counts, existing_titles, attachment_text, mode)`）
+**工時的估計原則**（常數 `HOURS_RULES`，定義在 `ai/tasks.py`；拆任務、估工時與任務對話共用）：
 
 ```text
-你是大學課堂專題的專案助理。以下是一個 {member_count} 人小組的專題，
-距離截止日 {deadline} 還有 {weeks} 週。
+工時是負責的人完成這個任務實際需要投入的小時數。請依專題描述與附件判斷這個專題的性質、份量與要求的品質來估，不要套用固定的標準；也不要為了用滿大家的可用時間而把工時估高。專題期間的長短也是判斷份量的參考：只有幾天或一兩週的專題，任務與總工時通常不會太多；但期間長不一定代表份量大，可能只是比較早開始，仍要以專題描述與要求為主。以 0.5 為單位，最少 0.5；超過 20 小時的任務請拆成較小的任務。
+```
+
+不寫死「誰來做」（例如「大學生」）或固定的換算標準，因為每組的專題與組員都不同；改由 AI 依專題細節判斷，並以已有工時的任務當這一組的尺度。
+
+**任務拆解**（`build_task_prompt(description, deadline, member_count, weeks, skill_counts, existing_titles, attachment_text, mode, start=None)`）
+
+```text
+你是協助小組規劃專題分工的助理。
+這個專題有 {member_count} 人，專題期間 {start} 到 {deadline}，共 {天數} 天（距今約 {weeks} 週）。
 組員擅長：{skill_counts}
-請把專題拆成 5 到 15 個任務，估計每個任務需要的工作小時
-（0.5 到 20 之間，以 0.5 為單位），並從下列類型選一個最接近的：
-資料蒐集、文書撰寫、簡報製作、上台報告、程式開發、美編設計、統整協調。
+請先從專題描述與附件判斷這個專題的性質、規模與要求（例如成果形式、作業規格），再據此規劃。
+請把專題拆成具體的任務，讓組長方便分配、組員方便協作：
+- 每個任務是一份可以交給一個人獨立完成、有明確成果的工作，負責的人清楚自己要交出什麼。
+- 同一份成果的前後步驟（例如設計問卷、發放、分析）放在同一個任務，不要拆成零碎的小步驟；份量大到一個人來不及完成，或可以分給不同人同時進行時才拆開，並依可以平行進行的部分拆（例如書面報告依章節、程式依功能）。
+- 任務的數量與大小依專題的規模、要求與人數決定，不要為了湊數拆細，也不要把應該分開的工作塞在同一個任務。
+- 每個人都要一起做的事（例如全員上台、全員排練）只列一個任務，工時填一個人要花的時間；組長之後可以用「全員參與」複製給每個人。
+每個任務請估計工時並選一個類型：
+- 工時：{HOURS_RULES}
+- 類型：從「資料蒐集、文書撰寫、簡報製作、上台報告、程式開發、美編設計、統整協調」選最接近的一個。
 
 只回傳 JSON，不要任何說明文字，格式如下：
 {"tasks": [{"title": "任務名稱，30 字以內", "est_hours": 3, "category": "資料蒐集"}]}
@@ -329,20 +343,32 @@ C_i     = H_i ÷ 7 × 可用天數
 - `weeks` =（截止日 − 今天）的天數 ÷ 7，無條件進位，最少為 1，由 `ui/tasks` 計算後傳入。
 - `skill_counts` 為 dict（類型 → 人數），組成「簡報製作 2 人、程式開發 1 人」；空 dict 時整行不放。
 - `attachment_text` 為空字串時，「附件內容」兩行不放。圖片不放進提示詞，由 `call_ai` 的 `images` 送出。
-- `mode` 為 `"add"`（補充缺少的任務）時，把「請把專題拆成 5 到 15 個任務」換成「目前已有下列任務：{existing_titles 以頓號連接}。請只補上還缺少的任務（最多 10 個），不要重複已有的任務」；`mode` 為 `"replace"` 時不放現有任務。
+- 任務數量不寫死：四個人的簡單專題拆成四份也合理。
+- `mode` 為 `"add"`（補充缺少的任務）時，把「請把專題拆成具體的任務…」那段（含底下四點）換成「目前已有下列任務：{現有任務以頓號連接}。請只補上完成這個專題必要、而且現有任務都沒有涵蓋的工作，不要為了補而補，也不要重複已有的任務；新任務的工時請與已有任務的尺度一致。現有任務已經足夠時，tasks 回傳空的 list。」。`existing_titles` 的每一項可以是名稱字串，或含 `title`、`est_hours` 的 dict（寫成「整理資料（3 小時）」「寫報告（待估）」）；`ui/tasks` 傳 dict。`mode` 為 `"replace"` 時不放現有任務。
 
-**估計待估工時**（`estimate_hours_with_ai(description, titles)`）
+**估計待估工時**（`estimate_hours_with_ai(description, titles, context="", attachment_text="")`）
 
 ```text
-以下是一個大學課堂專題的部分任務，請估計每個任務需要的工作小時
-（0.5 到 20 之間，以 0.5 為單位）。
+你是協助小組規劃專題分工的助理。請估計下面「待估任務」每一個的工時。
+{HOURS_RULES}
+專題背景裡已經有工時的任務，代表這一組的估計尺度，新的估計請與它們一致。
 
-只回傳 JSON，格式如下：
+只回傳 JSON，不要任何說明文字，格式如下（任務名稱要和下面列出的完全相同）：
 {"hours": {"任務名稱": 3}}
 
-專題描述：{description}
-任務：{titles 以換行列出}
+專題背景：
+{context}
+
+附件內容：
+{attachment_text}
+
+待估任務：
+- {titles 每項一行}
 ```
+
+- `context` 由 `ui/tasks` 用 `build_chat_context` 產生（專題、組員、含工時的完整任務表、可用工時），讓 AI 有這一組的估計尺度；空字串時改放「專題描述：{description}」。
+- `attachment_text` 是分頁 1 這次上傳檔案的文字（例如作業規格），空字串時不放；有附件時逾時 30 秒。
+- 回應的任務名稱前若多了「- 」，去掉後再對應。
 
 **AI 對話的共同規則**（任務對話與分工意見都適用）
 
@@ -362,27 +388,57 @@ AI 服務本身不會記得上一次的對話，每次送出都是獨立的請�
 **套用結果寫進紀錄**：組長按「套用」或「不要」時，在紀錄加一筆 `role` 為 `"user"` 的說明，讓 AI 下一輪知道結果，例如「（組長已套用：寫報告 → 小華）」「（組長沒有套用這次的建議）」。
 
 **任務對話**（`chat_about_tasks(history, context, tasks, message, attachment_text="")`）：依上述規則組出提示詞，要求回傳 `{"reply": "回覆文字", "tasks": [...] 或 null}`；`tasks` 不是 null 時代表 AI 提出的完整新任務清單（每項含 `id`、`title`、`est_hours`、`category`），提示詞說明「現有任務保留原本的 id，新任務的 id 填 null；沒列出的任務代表刪除；固定的任務必須原樣保留」。程式依 id 對應：
-- id 對得到現有任務：沿用原任務的負責人、狀態、實際工時等其他欄位，只更新 `title`、`est_hours`、`category`；工時有變時 `est_source` 改為 `"ai"`。
+- id 對得到現有任務：沿用原任務的負責人、狀態、實際工時等其他欄位，只更新 `title`、`est_hours`、`category`（AI 沒給或不在 `CATEGORIES` 內時保留原本的類型）；工時有變時 `est_source` 改為 `"ai"`。
 - id 是 null 或對不到：當成新任務，用 `next_task_id` 產生 id，其他欄位照 5.4 的預設值。
 - 現有任務沒出現在清單中：刪除；但固定的任務（被改動或刪除）一律以原任務放回。
 - 畫面列出新增、刪除、修改的任務；刪除的任務中有已完成的時，在差異中標出。
 
-**分工意見**（`chat_about_assignment(history, context, message, tasks, members)`）：依上述規則組出提示詞，要求回傳 `{"reply": "回覆文字", "changes": [{"task": "任務 id", "to": "組員姓名"}]}`（任務用 id，因為任務名稱可能重複）；沒有換人建議時 `changes` 為空 list。提示詞說明「你只能提出建議，由組長確認效果後決定是否套用；已完成的任務不要移動」。
+**任務對話的提示詞**另外說明：要修改時 `tasks` 回傳完整清單，只是詢問或討論時填 null；新增或修改工時依 `HOURS_RULES`，並與背景裡已有工時的任務一致；`category` 從七種類型選一個，沒有要改時填原本的類型（格式範例寫 `"資料蒐集"` 而不是 null，避免 AI 照抄 null）；`reply` 用一兩句話說明改了什麼。
 
-**可用時間解析**（`build_availability_prompt(text, start, deadline)`）
+**分工意見**（`chat_about_assignment(history, context, message, tasks, members)`）：依上述規則組出提示詞，要求回傳 `{"reply": "回覆文字", "changes": [{"task": "任務 id", "to": "組員姓名"}]}`（任務用 id，因為任務名稱可能重複）；沒有換人建議時 `changes` 為空 list。提示詞說明：
+- 目標是讓每個人的負載率盡量接近且不超過 1；可以的話交給擅長該類型的人；換的任務越少越好。
+- 只能移動「未開始」且「未固定」的任務；已完成、進行中與固定的任務都不要移動（設計原則 3；進行中的不換人同 4.7）。程式也會略過這些建議。
+- 只是詢問、不需要換人時 `changes` 為空 list。
+- `reply` 提到每個人時依專題背景裡的組員順序列出，不依負載率高低排序，也不評論誰比較忙、誰比較閒（設計原則 6）。
+- 你只能提出建議，由組長確認效果後決定是否套用。
+
+兩種對話的提示詞開頭都說明「你是協助小組規劃專題分工的助理，正在和組長對話」。兩種對話每次都重送專題背景與最近 10 輪對話，請求比其他功能大，逾時一律 30 秒（常數 `CHAT_TIMEOUT`，定義在 `ai/chat.py`）。
+
+**可用時間解析**（`build_availability_prompt(text, start, deadline, today=None)`）
 
 ```text
-專題期間是 {start} 到 {deadline}。請把下面這句話轉成可用時間：
-每週可投入的總小時數，以及期間內完全不能工作的日期。
-句子沒提到的部分不要自行假設；無法判斷每週小時數時填 null。
-每週固定不能工作的日子（例如「週末要打工」）不要列成日期，
-請直接反映在每週小時數裡；只列出特定日期的整天缺席（例如考試、出遊）。
+今天是 {today}（星期{一～日}），專題期間是 {start} 到 {deadline}。
+請把下面這句話轉成可用時間：每週可投入的總小時數，以及期間內完全不能工作的日期。
+- 句子沒提到的部分不要自行假設；無法判斷每週小時數時填 null。
+- 每週固定不能工作的日子（例如「週末要打工」）不要列成日期，請直接反映在每週小時數裡；只列出特定日期的整天缺席（例如考試、出遊）。
+- 「下週三」「這個週末」這類說法，請依今天的日期換算成實際日期；連續多天請逐日列出。
+- 句子用每天的時數描述時（例如「平日每天 1 小時」），請換算成每週總小時數。
 
 只回傳 JSON，不要任何說明文字，格式如下：
 {"weekly_hours": 6, "unavailable_dates": ["2026-12-01"]}
 
 句子：{text}
 ```
+
+- `today` 沒給時用今天（`date.today()`）；附上星期幾，AI 才算得出「下週三」這類日期。
+
+**重排說明**（`explain_reassign_with_ai(before, after, metrics, names, titles=None)`）
+
+```text
+你是協助小組分工的助理。專題進行中，程式依每個人剩下的時間，把部分未開始的任務換給別人。
+請用 2 到 3 句白話向組長說明：換了哪些任務、為什麼這樣換、換完後大家做不做得完。
+- 負載率＝剩下要做的工時 ÷ 剩下的可用時間，超過 1 代表做不完。
+- 只根據下面的資料說明，不要臆測任務內容，也不要自己算新的數字。
+- 不要排名，也不要評論誰比較忙、誰比較閒。
+- 換完後如果還有人超過 1，或有人剩下沒有時間卻還有任務，要如實說明。
+
+只回傳 JSON，格式為：{"explanation": "說明文字"}
+資料：{換人的任務（任務名稱、原本、改為）、換之前與換之後的每人負載率、超過 1 的組員，以及剩下沒有時間、但還有任務的組員}
+```
+
+- 任務用名稱（`titles`：任務 id → 名稱；沒給時用 id），組員用姓名。
+- 只送負載率與超載名單，不送最大最小比、標準差、Gini，說明才會是白話。
+- 剩下的時間為 0 的組員算不出負載率（`calc_load_rates` 會略過），`ui/reassign` 在 `metrics` 另外放 `no_time`（剩下時間為 0、但還有未完成任務的組員 id list），有人時以「剩下沒有時間、但還有任務的組員」送出，免得說明漏掉他（例如請假到截止日的人）。
 
 ### 5.4 AI 回應解析與驗證
 
@@ -398,7 +454,9 @@ AI 服務本身不會記得上一次的對話，每次送出都是獨立的請�
 
 `split_tasks_with_ai` 的整體規則：
 - 回應頂層可以是 `{"tasks": [...]}` 或直接是 list。
-- 合法任務超過 15 個時只取前 15 個，並提示「AI 給了 N 個任務，只保留前 15 個」。
+- 合法任務超過 `MAX_AI_TASKS`（30，定義在 `ai/tasks.py`；只防止回應異常，不限制專題要拆幾個）時只取前 30 個，並提示「AI 給了 N 個任務，只保留前 30 個」。
+- 補充模式（`mode` 為 `"add"`）回傳空的任務清單時，回傳 `([], ["AI 認為目前沒有需要補充的任務"])`。
+- 補充模式略過和現有任務同名（忽略大小寫與前後空白）的任務，不重複加入；略過後沒有剩下任務時，同樣回傳「AI 認為目前沒有需要補充的任務」。
 - 名稱重複的任務只保留第一個。
 - 有任務不合法時提示「AI 回應有 N 個任務看不懂，已略過」。
 - 有回應但沒有任何合法任務時回傳 `([], ["AI 的回應看不懂，請手動新增任務或再試一次"])`。
@@ -431,7 +489,7 @@ AI 服務本身不會記得上一次的對話，每次送出都是獨立的請�
 | Google AI Studio（Gemini API 免費額度） | `https://generativelanguage.googleapis.com/v1beta/openai/` | `gemini-3.1-flash-lite` | AI Studio 產生的 API 金鑰 | 條款要求使用者年滿 18 歲；免費額度送出的內容，Google 會用於改進其產品 |
 
 - **選定方式**：原本的另一個候選 GitHub Models 已於 2026/7/30 停止服務，因此直接選定 Gemini。D 於 11/27 實測：準備 3 段專題描述與 5 句可用時間描述，先由組員寫出正確答案，再檢查回傳 JSON 通過驗證的比例、可用時間解析相符的句數、任務合理度（4 人各自評分 1–5）與回應時間（超過 15 秒視為失敗）。結果：可用時間 5 句中 4 句符合，1 句逾時；3 段任務描述都產生合法任務，合理度平均 4.5／5。詳細數字見 `docs/ai-log/D.md`。
-- **呼叫參數**：要求 JSON 格式回應（`response_format={"type": "json_object"}`）；`reasoning_effort` 設為最低；逾時 15 秒，有附件文字或圖片時放寬到 30 秒；圖片以 base64 的 `image_url` 放進同一則訊息。
+- **呼叫參數**：要求 JSON 格式回應（`response_format={"type": "json_object"}`）；`reasoning_effort` 設為最低；逾時 15 秒，有附件文字或圖片時與兩種 AI 對話放寬到 30 秒；失敗時在終端機記下錯誤原因（例外類型與訊息前 200 字）再記下錯誤種類，畫面訊息不變；圖片以 base64 的 `image_url` 放進同一則訊息。
 - **請求大小限制**：附件文字合計最多 8,000 字，超過時截斷並提示「附件文字太長，只送出前 8,000 字」；圖片最多 3 張、每張最多 4 MB，超過的不送出並提示。限制由 `ui/tasks` 在送出前處理。
 - **備案**：Gemini 無法使用時，AI 按鈕停用，全部以手動輸入完成；之後若有其他支援 OpenAI 相容格式的服務，只需改 `.env`。
 - **開發用的 AI 程式助手**：每人自選，例如 GitHub Copilot（GitHub Education 學生方案）、Claude 或自己訂閱的其他 AI；使用紀錄一律記入自己的 `docs/ai-log/代號.md`（10.2）。作品內的 AI 一律用上表的服務，不使用個人訂閱。
@@ -461,7 +519,7 @@ FairSplit 會記錄哪些資料
 3. **實際工時校正**：任務完成後在分頁 3 的指派表填 `actual_hours`；統計每位組員「實際 ÷ 估計」平均（`estimate_bias`），在分頁 3「詳細數據」提示偏差，供下次估計參考。
    - 只統計狀態為已完成、有負責人、`actual_hours` 不是 null、`est_hours` > 0 的任務；先算每個任務的「實際 ÷ 估計」，再對同一位組員取平均（比值的平均，不是總實際 ÷ 總估計）。沒有這類任務的組員不列入結果。
    - 顯示：偏差 =（平均比值 − 1）× 100，取整數。大於 0 顯示「過去平均多花 30%」，小於 0 顯示「過去平均少花 20%」，取整後為 0 顯示「與估計相近」，沒有資料顯示「尚無紀錄」。驗收案例 23。
-4. **AI 解釋重排原因**：`explain_reassign_with_ai` 用組員姓名說明，只引用 Python 算出的數字。
+4. **AI 解釋重排原因**：`explain_reassign_with_ai` 用組員姓名與任務名稱說明，只引用 Python 算出的負載率。
 
 ---
 
@@ -469,7 +527,7 @@ FairSplit 會記錄哪些資料
 
 ### 7.1 3 分鐘 Demo 腳本
 
-使用 `data/demo/` 的固定資料（側欄「試用範例」載入，日期自動平移到今天附近）：4 人中 3 人的可用時間已預先填好，第 4 人留空。「切到第 2 週」用「試用範例」的「專題進行中（第 2 週）」。
+使用 `data/demo/` 的固定資料（側欄「試用範例」載入，日期自動平移到今天附近）：4 人中 3 人的可用時間已預先填好，第 4 人留空。想從 AI 拆任務開始示範時，用「只有專題說明與組員」。「切到第 2 週」用「試用範例」的「專題進行中（第 2 週）」。
 
 | 時間 | 畫面 | 講什麼 |
 |---|---|---|
@@ -531,7 +589,7 @@ FairSplit 會記錄哪些資料
 |---|---|---|---|
 | 0 | 11/20–11/22 | 繳交 spec.md；A 建立 GitHub repo；A 產生所有函式的空殼與 `app.py` 框架，B 放好 `data/demo/` 範例資料（15.4） | `streamlit run app.py` 能開出完整畫面 |
 | 1 | 11/23–11/29 | 每人把邏輯函式的空殼換成真正的程式；決定 AI 供應商（11/27 選定 Gemini）；每人訪談 2 位 | 案例 1–4、6、7、9、17–22 通過 |
-| 2 | 11/30–12/06 | 完成畫面與第二版；v2.0 規格定案（11/30）；B、C、D 實作 v2.0 的邏輯與 AI 函式並合併；A 實作不依賴他人的部分（讀檔相容、備份、使用教學） | 案例 1–49 通過 |
+| 2 | 11/30–12/06 | 完成畫面與第二版；v2.0 規格定案（11/30）；B、C、D 實作 v2.0 的邏輯與 AI 函式並合併；A 實作不依賴他人的部分（讀檔相容、備份、使用教學） | 案例 1–51 通過 |
 | 3 | 12/07–12/13 | A 完成分頁 2、分頁 3 與追進度畫面；整合測試；找 2–3 組同學試用並把 7.2 結果寫入 `docs/trials.md`（C） | 全部案例通過；試用紀錄 |
 | 4 | 12/14–12/20 | 修正試用回饋；每人完成自己負責的簡報頁（16.2）；A 錄 Demo 影片；發表練習 | 每人能 1 分鐘講完自己的函式 |
 
@@ -802,13 +860,16 @@ python-2-fairsplit/
 | `members` | `list[dict]`，格式同 `members.json` 的 `members` | `app.py` 側欄、`ui/guide`、`ui/availability`（A） | A、C、D |
 | `tasks` | `list[dict]`，格式同 `tasks.json` 的 `tasks` | 一律透過 `update_tasks`（A）：`ui/tasks`（D）；`ui/assign`、`ui/reassign`、`ui/availability`（設為不參與）、側欄刪除組員與載入資料（A）；`ui/metrics` 套用 AI 換人建議，被換人的任務改 `assignee` 並設為固定（C） | A、C、D |
 | `tasks_version` | int | 只由 `update_tasks` 在寫入 `tasks` 後加 1（A） | A、D（`data_editor` 的 `key` 加上此數字） |
-| `undo` | dict 或 None：`{"label": "分配", "tasks": [...]}` | `update_tasks` 帶 `undo_label` 時存入寫入前的 `tasks`；沒帶 `undo_label` 的寫入（一般手動修改）設為 None，避免復原時吃掉後來的修改；載入試用範例、還原備份、新專題時設為 None（A） | A（「復原上一步」） |
+| `history` | `list[dict]`：每一步 `{"label": "分配", "project": {...}, "members": [...], "tasks": [...]}`，最多 `HISTORY_LIMIT = 20` 步，只存在這次使用中 | `ui/state` 的 `track_history`（`app.py` 在畫頂端狀態之前呼叫一次，讓按鈕回呼剛做的修改馬上顯示；每次執行到最後、存檔前再呼叫一次）：和 `history_base` 比對，專題、組員或任務有任何變動，就把變動前的資料放進 `history`；`undo_last` 取出最後一步還原（A） | A（主畫面頂端「返回上一步」） |
+| `history_base` | dict：上次記錄時的專題、組員與任務（深複製） | `track_history`、`undo_last`、`redo_last`（A） | A |
+| `redo` | `list[dict]`：被「返回上一步」取消的步驟，格式同 `history`；有新的修改時清空 | `undo_last` 放入、`redo_last` 取出、`track_history` 記到新修改時清空（A） | A（表格旁「取消返回」） |
+| `history_label` | str：下一個被記錄的修改名稱 | `update_tasks` 帶 `undo_label` 時、`set_history_label`；側欄新增、改名、刪除、恢復參與，`ui/availability` 修改某人的可用時間，`ui/guide` 完成設定（A）；被記錄後清掉。沒有名稱時依改到的資料命名，例如「修改任務」「修改組員與可用時間」「修改專題設定」 | A |
 | `capacities` | dict：組員 id → 可用工時 | `ui/state` 的 `refresh_capacities`，由 `app.py` 每次執行時在畫出分頁前呼叫，依 `members`（先經 `effective_hours`）與 `project` 重算（A） | A、C（`ui/metrics`）、D（`ui/tasks` 的 AI 對話專題背景） |
 | `settings` | dict，格式同 `settings.json` | `app.py` 告知彈窗、`ui/guide`（A） | A、C、D（判斷 AI 按鈕是否停用） |
 
 B 只寫 `logic/` 函式，不直接讀寫 `st.session_state`。
 
-各 `ui/` 檔案只在自己檔案內使用的暫存 key（輸入元件的 `key`、確認彈窗的開關、對話紀錄等）不算共用 key，不必列入上表，但一律以檔名開頭，例如 `tasks_description`、`tasks_chat_history`、`availability_hours_m1`，不跨檔案讀寫。例外：側欄「試用範例」「還原備份」「新專題」會清掉上表以外的所有 key（對話紀錄、待套用的建議都在其中），並把 `undo` 設為 None，讓各分頁的輸入元件改從新資料讀值（輸入元件的寫法見 15.5）。
+各 `ui/` 檔案只在自己檔案內使用的暫存 key（輸入元件的 `key`、確認彈窗的開關、對話紀錄等）不算共用 key，不必列入上表，但一律以檔名開頭，例如 `tasks_description`、`tasks_chat_history`、`availability_hours_m1`，不跨檔案讀寫。例外：側欄「試用範例」「還原備份」「新專題」會清掉上表以外的所有 key（對話紀錄、待套用的建議都在其中），讓各分頁的輸入元件改從新資料讀值（輸入元件的寫法見 15.5）；修改歷史保留，換資料後仍可以「返回上一步」回到原本的資料。
 
 **自動存檔**：`app.py` 在每次執行的最後呼叫 `save_all`，只在 `project`、`members`、`tasks`、`settings` 和上次讀取或寫入時不同才寫回 `data/`。寫入前檢查檔案修改時間；檔案在本次讀取後被別處改過時不寫入，改為提示「資料在其他分頁被修改，請重新整理」。重新整理頁面後，`init_state` 從 `data/` 讀回資料並經 `normalize_data` 補齊欄位。
 
@@ -836,9 +897,9 @@ B 只寫 `logic/` 函式，不直接讀寫 `st.session_state`。
 | `ui/assign`（A） | `assign_tasks` | B |
 | `app.py`（A） | `effective_hours`、`calc_capacity`、`assign_tasks`（「試用範例」的專題進行中） | B |
 | `ui/tasks`、`ai/tasks`、`ai/chat`（D） | `next_task_id`、`split_task`、`copy_task_for_all`、`merge_ai_tasks`、`CATEGORIES` | B |
-| `ui/tasks`（D） | `update_tasks`、`capacities` | A |
+| `ui/tasks`（D） | `update_tasks`、`render_undo_buttons`、`capacities` | A |
 | `ui/metrics`（C） | `capacities`；`update_tasks`（套用 AI 換人建議）；`chat_about_assignment` | A、D |
-| `ui/metrics`（C）、`ui/tasks`（D） | `build_chat_context`（給 AI 對話的專題背景） | A |
+| `ui/metrics`（C）、`ui/tasks`（D） | `build_chat_context`（給 AI 對話與估工時的專題背景） | A |
 | `ui/reassign`（A） | `effective_hours`、`calc_capacity`、`reassign_unfinished`；`calc_load_rates`、`calc_total_burden`、`estimate_bias`、`max_min_ratio`、`std_dev`、`gini`、`find_overload`；`explain_reassign_with_ai` | B、C、D |
 
 ### 15.5 Streamlit 實作注意事項
@@ -878,8 +939,12 @@ B 只寫 `logic/` 函式，不直接讀寫 `st.session_state`。
 | `render_guide()` | ui/guide | 無 | bool：有顯示使用教學時回傳 True，由 `app.py` 存檔後停止畫出分頁（3.1） |
 | `open_guide()` | ui/guide | 無 | 無：重新打開使用教學（側欄按鈕回呼） |
 | `render_availability_tab()` | ui/availability | 無 | 無（分頁 2） |
-| `update_tasks(new_tasks, undo_label=None)` | ui/state | 任務 list、復原標籤 str 或 None | 無：寫入 `tasks`、`tasks_version` 加 1；有 `undo_label` 時先把寫入前的 `tasks` 存進 `undo`，沒有時把 `undo` 設為 None（案例 44、48） |
-| `undo_last()` | ui/state | 無 | 無：把 `undo` 的任務寫回並清空 `undo` |
+| `update_tasks(new_tasks, undo_label=None)` | ui/state | 任務 list、這一步的名稱 str 或 None | 無：寫入 `tasks`、`tasks_version` 加 1；有 `undo_label` 時寫入 `history_label`（案例 44、48） |
+| `track_history()` | ui/state | 無 | 無：資料和 `history_base` 不同時，把變動前的資料連同名稱放進 `history`（最多 20 步），並更新 `history_base`（15.2、案例 44、48） |
+| `set_history_label(label)` | ui/state | 名稱 str | 無：寫入 `history_label` |
+| `undo_last()` | ui/state | 無 | 無：取出 `history` 最後一步，把專題、組員與任務寫回，`history_base` 改成還原後的資料，並清掉從資料帶初值的輸入元件 key（15.5），讓畫面重新讀值；沒有歷史時不做事 |
+| `redo_last()` | ui/state | 無 | 無：取出 `redo` 最後一步，把目前資料放回 `history`，再寫回那一步的專題、組員與任務（15.2、案例 50） |
+| `render_undo_buttons(key)` | ui/state | 這一組按鈕的名稱 str（同一畫面不可重複） | 同一列左邊的空欄：畫出「返回上一步」「取消返回」（沒有可返回或可取消時停用，滑鼠移上去顯示是哪一步），每個表格旁各放一組，全部共用同一份歷史；返回後跳出「已返回「分配」之前」、取消返回後跳出「已重新套用「分配」」 |
 | `refresh_capacities()` | ui/state | 無 | 無：依 `members`（先經 `effective_hours`）與 `project` 重算 `capacities`，有變動才寫入（15.2） |
 | `render_assign_section()` | ui/assign | 無 | 無（分頁 3 上半） |
 | `render_reassign_section()` | ui/reassign | 無 | 無（追進度，4.7） |
@@ -925,16 +990,16 @@ B 只寫 `logic/` 函式，不直接讀寫 `st.session_state`。
 | `validate_availability(data, start, deadline)` | logic/validators | AI 回傳的 dict、日期 str ×2 | (清理後的 dict, 提示訊息 list)，依 5.4 |
 | `call_ai(prompt, images=None, timeout=15)` | ai/client | 提示詞 str、圖片 list（每項為 `(mime 類型 str, bytes)`）、逾時秒數 | (AI 回傳的文字 str 或 None, 錯誤種類 str 或 None)；錯誤種類見 5.4（案例 49） |
 | `parse_ai_json(text)` | ai/client | AI 回傳文字 | 解析後的 dict 或 list；無法解析回傳 `None`（5.4） |
-| `build_task_prompt(description, deadline, member_count, weeks, skill_counts, existing_titles, attachment_text, mode)` | ai/tasks | str、日期 str、int、int、dict、list、str、`"replace"` 或 `"add"` | 提示詞 str（5.3） |
+| `build_task_prompt(description, deadline, member_count, weeks, skill_counts, existing_titles, attachment_text, mode, start=None)` | ai/tasks | str、日期 str、int、int、dict、現有任務 list（名稱 str 或含 `title`、`est_hours` 的 dict）、str、`"replace"` 或 `"add"`、起始日 str（沒給或無效時只寫「截止日 {deadline}，距今約 {weeks} 週」） | 提示詞 str（5.3） |
 | `normalize_task(task)` | ai/tasks | 單一任務 dict | (清理後的任務 dict 或 None, 訊息 str)（5.4） |
-| `split_tasks_with_ai(description, deadline, member_count, weeks, skill_counts, existing_titles, attachment_text, images, mode)` | ai/tasks | 同 `build_task_prompt`，加上圖片 list | `(list[dict], list[str])`：(含 `title`、`est_hours`、`category` 的合法任務, 提示訊息)（5.4） |
-| `estimate_hours_with_ai(description, titles)` | ai/tasks | str、任務名稱 list | (dict：名稱 → 工時, 提示訊息 list) |
-| `explain_reassign_with_ai(before, after, metrics, names)` | ai/tasks | 重排前後 dict、指標 dict、組員 id → 姓名 dict | 白話說明 str；失敗回傳空字串 |
-| `build_availability_prompt(text, start, deadline)` | ai/availability | str、日期 str ×2 | 提示詞 str（5.3） |
-| `parse_availability_with_ai(text, start, deadline)` | ai/availability | 描述 str、日期 str ×2 | `(dict 或 None, list[str])`：AI 沒有回應或看不懂時 dict 為 `None`；每週小時無法判斷時 `weekly_hours` 為 `None` 並保留合法日期；這兩種情況的訊息都含「請手動填寫每週可用小時」 |
+| `split_tasks_with_ai(description, deadline, member_count, weeks, skill_counts, existing_titles, attachment_text, images, mode, start=None)` | ai/tasks | 同 `build_task_prompt`，加上圖片 list；`ui/tasks` 傳專題起始日 | `(list[dict], list[str])`：(含 `title`、`est_hours`、`category` 的合法任務, 提示訊息)（5.4） |
+| `estimate_hours_with_ai(description, titles, context="", attachment_text="")` | ai/tasks | str、待估任務名稱 list、專題背景 str（`build_chat_context`）、附件文字 str | (dict：名稱 → 工時, 提示訊息 list)（5.3） |
+| `explain_reassign_with_ai(before, after, metrics, names, titles=None)` | ai/tasks | 重排前後 dict、指標 dict、組員 id → 姓名 dict、任務 id → 名稱 dict | 白話說明 str；失敗回傳空字串（5.3） |
+| `build_availability_prompt(text, start, deadline, today=None)` | ai/availability | str、日期 str ×2、今天日期 str（沒給用今天） | 提示詞 str（5.3） |
+| `parse_availability_with_ai(text, start, deadline, today=None)` | ai/availability | 描述 str、日期 str ×2、今天日期 str（沒給用今天） | `(dict 或 None, list[str])`：AI 沒有回應或看不懂時 dict 為 `None`；每週小時無法判斷時 `weekly_hours` 為 `None` 並保留合法日期；這兩種情況的訊息都含「請手動填寫每週可用小時」 |
 | `extract_text(filename, data)` | ai/files | 檔名 str、bytes | (文字 str, 訊息 str 或 None)：txt 以 UTF-8 解碼（失敗再試 cp950）、pdf 用 `pypdf`、pptx 用 `python-pptx`；圖片回傳空字串；讀不到文字時訊息為「{檔名} 讀不到文字」 |
 | `chat_about_tasks(history, context, tasks, message, attachment_text="")` | ai/chat | 對話紀錄 list（`{"role", "content"}`）、專題背景 str、任務 list、str、附件文字 str | (回覆 str, 新任務 list 或 None)；只送最近 `MAX_CHAT_ROUNDS` 輪（5.3）；新任務經 `normalize_task`，再依 5.3「任務對話」的規則用 id 對應成完整任務 dict；固定的任務若被改動或刪除，以原任務放回；失敗回傳 ("AI 暫時無法回答", None)（案例 46） |
-| `chat_about_assignment(history, context, message, tasks, members)` | ai/chat | 對話紀錄 list、專題背景 str、str、任務 list、組員 list | (回覆 str, 換人建議 dict：任務 id → 組員 id)：任務用 id 對應、組員用 `name` 對應；對不到、任務已完成、組員 `active` 為 false、或負責人沒變的建議都略過；只送最近 `MAX_CHAT_ROUNDS` 輪；失敗回傳 ("AI 暫時無法回答", {})（案例 45） |
+| `chat_about_assignment(history, context, message, tasks, members)` | ai/chat | 對話紀錄 list、專題背景 str、str、任務 list、組員 list | (回覆 str, 換人建議 dict：任務 id → 組員 id)：任務用 id 對應、組員用 `name` 對應；對不到、任務已完成、進行中或固定、組員 `active` 為 false、或負責人沒變的建議都略過；只送最近 `MAX_CHAT_ROUNDS` 輪；失敗回傳 ("AI 暫時無法回答", {})（案例 45） |
 | `render_tasks_tab()` | ui/tasks | 無 | 無（分頁 1） |
 
 `parse_availability_with_ai` 回傳前呼叫 `validate_availability`。
@@ -945,8 +1010,8 @@ B 只寫 `logic/` 函式，不直接讀寫 `st.session_state`。
 
 | 組員 | 程式 | 驗收案例 | 其他工作 | 簡報頁 |
 |---|---|---|---|---|
-| A 林其棣 | 主程式與側欄、使用教學、資料讀寫、讀檔相容與備份、純文字摘要、組員函式、共用狀態寫入與復原、告知彈窗、自動存檔、分頁 2、分頁 3 上半、追進度 | 6、12、13、14、38、39、40、44、47、48 | 規格與介面決定、整合、README、Demo 影片錄製、訪談 2 位 | 封面、問題與需求、解決方案（畫面） |
-| B 董謙耀 | 有效時數與可用工時、排序與分配（含擅長規則）、最少變動重排、任務 id、拆分與協作、合併 AI 任務 | 1–4（分配部分）、7、9、15、18、19、20、21、24–34 | `run_tests.py`、`data/demo/` 範例資料、訪談 2 位 | 解決方案（流程、貪心法） |
+| A 林其棣 | 主程式與側欄、使用教學、資料讀寫、讀檔相容與備份、純文字摘要、組員函式、共用狀態寫入與復原、告知彈窗、自動存檔、分頁 2、分頁 3 上半、追進度 | 6、12、13、14、38、39、40、44、47、48、50 | 規格與介面決定、整合、README、Demo 影片錄製、訪談 2 位 | 封面、問題與需求、解決方案（畫面） |
+| B 董謙耀 | 有效時數與可用工時、排序與分配（含擅長規則）、最少變動重排、任務 id、拆分與協作、合併 AI 任務 | 1–4（分配部分）、7、9、15、18、19、20、21、24–34、51 | `run_tests.py`、`data/demo/` 範例資料、訪談 2 位 | 解決方案（流程、貪心法） |
 | C 鄭勤翰 | 公平指標、算式、完成率、偏差、佔比、總負擔、白話總結、分頁 3 下半 | 1–4（指標部分）、17、22、23、35–37 | 訪談彙整（寫入 `docs/interviews.md`）、試用與 7.2 判準紀錄（寫入 `docs/trials.md`）、訪談 2 位 | 與現有做法比較、影響力 |
 | D 黃政捷 | AI 呼叫與解析、AI 拆任務與估工時、檔案取文字、AI 對話、AI 解析與驗證可用時間、重排說明、分頁 1 | 5、8、10、11、41、42、43、45、46、49 | AI 供應商實測；A 的備援：A 兩天內未回應時，代行整合與介面判斷，事後告知 A；訪談 2 位 | AI 應用與人機協作 |
 
@@ -1002,9 +1067,11 @@ B 只寫 `logic/` 函式，不直接讀寫 `st.session_state`。
 | 41 寬鬆解析任務 | `normalize_task`：(a) `{"title": " 寫報告 ", "est_hours": "3"}`；(b) `{"title": "寫報告", "hours": 2.25}`；(c) 名稱 31 字；(d) `est_hours` 0；(e) `est_hours` 25；`split_tasks_with_ai` 收到「好的！{"tasks": [...]}」與頂層 list | (a) 寫報告、3.0；(b) 2.5；(c) 截為 30 字；(d) None；(e) 20；兩種回應都能解析 |
 | 42 寬鬆解析可用時間 | 期間 2026-11-30 至 2026-12-28；AI 回傳 `{"weekly_hours": "6小時", "unavailable_dates": ["12/08", "2026-12-08"]}`；另一個回傳 `weekly_hours` 100 | 前者每週 6、日期 ["2026-12-08"]（去重）；後者每週 60 並提示 |
 | 43 檔案取文字 | `extract_text("a.txt", "第一週交題目".encode("utf-8"))`；`extract_text("b.png", ...)` | 前者回傳 ("第一週交題目", None)；後者回傳 ("", None) |
-| 44 復原 | `update_tasks(new_tasks, undo_label="分配")` 後呼叫 `undo_last()` | `tasks` 回到寫入前；`undo` 為 None；`tasks_version` 每次寫入都加 1 |
-| 45 分工意見的換人建議 | 任務 T1「寫報告」m1 未開始、T2「做簡報」m1 已完成、T3「查資料」m2 進行中；組員 m1 小明、m2 小華（皆參與）、m3 小美（`active` false）；AI 回傳 `{"reply": "建議調整", "changes": [{"task": "T1", "to": "小華"}, {"task": "T2", "to": "小華"}, {"task": "T3", "to": "小美"}, {"task": "T9", "to": "小明"}, {"task": "T3", "to": "小華"}]}`；另一次回傳非 JSON | 前者回傳 ("建議調整", {"T1": "m2"})；後者回傳 ("AI 暫時無法回答", {}) |
+| 44 返回上一步 | 先 `track_history()` 記下基準；`update_tasks(new_tasks, undo_label="分配")`、`track_history()`，再呼叫 `undo_last()` | `history` 先有 1 步、名稱「分配」；返回後 `tasks` 回到寫入前、`history` 為空；`tasks_version` 每次寫入都加 1 |
+| 45 分工意見的換人建議 | 任務 T1「寫報告」m1 未開始、T2「做簡報」m1 已完成、T3「查資料」m2 進行中、T4「做海報」m1 未開始且固定；組員 m1 小明、m2 小華（皆參與）、m3 小美（`active` false）；AI 回傳 `{"reply": "建議調整", "changes": [{"task": "T1", "to": "小華"}, {"task": "T2", "to": "小華"}, {"task": "T3", "to": "小美"}, {"task": "T9", "to": "小明"}, {"task": "T3", "to": "小華"}, {"task": "T4", "to": "小華"}]}`；另一次回傳非 JSON | 前者回傳 ("建議調整", {"T1": "m2"})；後者回傳 ("AI 暫時無法回答", {}) |
 | 46 對話只送最近 10 輪 | 對話紀錄有 12 輪（24 筆，第 n 輪組長說「第 n 題」）；`chat_about_tasks` 送出時用假的 `call_ai` 記下提示詞；T1 固定、T2 指派給 m1；AI 回傳 `[{"id": "T2", "title": "查資料", "est_hours": 5}, {"id": null, "title": "做海報", "est_hours": 2}]` | 提示詞含專題背景、「第 3 題」到「第 12 題」與這次的訊息，不含「第 1 題」「第 2 題」（用「第 1 題」而不是「問題 1」，因為「問題 1」也出現在「問題 10」裡）；回傳的新任務中 T1 原樣放回；T2 仍指派給 m1、工時改為 5；「做海報」的 id 為 T3 |
 | 47 對話的專題背景 | 專題「期末報告」2026-11-30 至 2026-12-28、今天 2026-12-07；小明每週 6 小時、擅長簡報製作；小華沒填（以 6 小時估算）；任務「寫報告」4h 給小明、固定、進行中；「查資料」待估、未指派 | 回傳的文字含「期末報告」「第 2 週」「小明」「6」「簡報製作」「小華」「以 6 小時估算」「T1」「寫報告」「固定」「進行中」「T2」「查資料」「待估」「尚未指派」 |
-| 48 手動修改清掉復原 | `update_tasks(A, undo_label="分配")` 後再 `update_tasks(B)`（沒有標籤），再呼叫 `undo_last()` | 第二次寫入後 `undo` 為 None；`undo_last()` 不做事，`tasks` 仍是 B |
+| 48 連續返回 | 依序 `update_tasks(A, undo_label="分配")`、`update_tasks(B)`（沒有標籤），每次之後 `track_history()`；組員改名後再 `track_history()`；連按三次 `undo_last()` | 三步的名稱依序為「分配」「修改任務」「修改組員與可用時間」；第一次返回組員名字回到原本、`tasks` 仍是 B；第二次 `tasks` 回到 A；第三次回到最初；再按一次不做事 |
 | 49 AI 錯誤種類 | 假的 OpenAI 用戶端分別丟出 429 錯誤、逾時錯誤、一般錯誤；`.env` 三個值缺一個 | `call_ai` 依序回傳 (None, "quota")、(None, "timeout")、(None, "error")、(None, "no_key")；`split_tasks_with_ai` 收到 "quota" 時訊息為「AI 免費額度暫時用完，請過一分鐘再試，或改用手動輸入」；`no_key` 時不呼叫外部服務 |
+| 50 取消返回 | 依序 `update_tasks(A, undo_label="分配")`、`update_tasks(B, undo_label="拆分任務")`，每次之後 `track_history()`；`undo_last()` 兩次，`redo_last()` 一次；再 `update_tasks(C)`、`track_history()` | 返回兩次後 `tasks` 為最初、`redo` 有 2 步；取消返回一次後 `tasks` 為 A、`history` 名稱為「分配」、`redo` 剩「拆分任務」；有新的修改 C 之後 `redo` 清空，再 `redo_last()` 不做事 |
+| 51 重排改試下一個任務 | 期間與今天同案例 32；m1、m2 每週 7 小時（R 皆 14）；T1：m1、進行中 10h；T2：m1、未開始 6h；T3：m1、未開始 3h；T4：m2、進行中 11h | m1 的 r = 19，超出 5；先挑 T2（≥ 5 的最小任務），但 m2 加上後 17 > 14 接不下；改試 T3，m2 加上後 14 ≤ 14；m1 剩 16 仍超出 2，T2 仍沒人接得下，停止；回傳 {"T3": "m2"} |

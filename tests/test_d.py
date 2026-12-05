@@ -16,6 +16,8 @@ from ai.client import call_ai, parse_ai_json
 from ai.files import extract_text
 from ai.tasks import (
     build_task_prompt,
+    estimate_hours_with_ai,
+    explain_reassign_with_ai,
     normalize_task,
     split_tasks_with_ai,
 )
@@ -219,8 +221,8 @@ def case_41():
     )
     check(
         "補充模式的提示詞只要求補充一次且不要求重拆",
-        add_prompt.count("請只補上還缺少的任務") == 1
-        and "請把專題拆成 5 到 15 個任務" not in add_prompt,
+        add_prompt.count("請只補上完成這個專題必要") == 1
+        and "請把專題拆成具體的任務" not in add_prompt,
     )
     check(
         "parse_ai_json 從說明文字擷取 JSON",
@@ -287,6 +289,7 @@ def case_45():
         {"id": "T1", "status": "todo", "assignee": "m1"},
         {"id": "T2", "status": "done", "assignee": "m1"},
         {"id": "T3", "status": "doing", "assignee": "m2"},
+        {"id": "T4", "status": "todo", "assignee": "m1", "locked": True},
     ]
     members = [
         {"id": "m1", "name": "小明", "active": True},
@@ -299,7 +302,8 @@ def case_45():
         '{"task": "T2", "to": "小華"},'
         '{"task": "T3", "to": "小美"},'
         '{"task": "T9", "to": "小明"},'
-        '{"task": "T3", "to": "小華"}]}'
+        '{"task": "T3", "to": "小華"},'
+        '{"task": "T4", "to": "小華"}]}'
     )
     with patch("ai.chat.call_ai", return_value=(response, None)):
         result = chat_about_assignment([], "背景", "請建議", tasks, members)
@@ -313,6 +317,96 @@ def case_45():
         "案例 45 AI 回應看不懂時回傳指定預設值",
         fallback == ("AI 暫時無法回答", {}),
     )
+
+
+def case_prompts():
+    # 拆任務：不寫死任務數量與工時標準；補充模式附上現有任務的工時
+    replace_prompt = build_task_prompt("期末專題", "2026-12-18", 4, 3, {}, [], "", "replace")
+    add_prompt = build_task_prompt(
+        "期末專題", "2026-12-18", 4, 3, {},
+        [{"title": "整理資料", "est_hours": 3}, {"title": "寫報告", "est_hours": None}], "", "add",
+    )
+    check(
+        "拆任務提示詞不寫死任務數量，並說明工時的估計原則",
+        "5 到 15" not in replace_prompt
+        and "依專題的規模、要求與人數決定" in replace_prompt
+        and "不要為了用滿大家的可用時間" in replace_prompt
+        and "大學生" not in replace_prompt,
+    )
+    check(
+        "補充模式附上現有任務的工時，沒有缺少時可回傳空 list",
+        "整理資料（3 小時）" in add_prompt
+        and "寫報告（待估）" in add_prompt
+        and "最多 10 個" not in add_prompt,
+    )
+    with patch("ai.tasks.call_ai", return_value=('{"tasks": []}', None)):
+        nothing_to_add = split_tasks_with_ai("專題", "2026-12-18", 3, 2, {}, ["整理資料"], "", [], "add")
+    check("補充模式 AI 認為沒有缺少時給提示而不是錯誤",
+          nothing_to_add == ([], ["AI 認為目前沒有需要補充的任務"]))
+
+    # 估工時：送出專題背景與附件，名稱前的「- 」也能對應
+    with patch("ai.tasks.call_ai", return_value=('{"hours": {"- 做簡報": 4}}', None)) as call_ai_mock:
+        estimates, _ = estimate_hours_with_ai(
+            "期末專題", ["做簡報"], "【任務】T1 整理資料｜3 小時", "評分標準：簡報 10 頁")
+    estimate_prompt = call_ai_mock.call_args.args[0]
+    check(
+        "估工時送出專題背景（含已有工時的任務）與附件",
+        estimates == {"做簡報": 4.0}
+        and "T1 整理資料｜3 小時" in estimate_prompt
+        and "簡報 10 頁" in estimate_prompt
+        and "估計尺度" in estimate_prompt,
+    )
+
+    # 重排說明：用任務名稱，不送標準差與 Gini
+    snapshot = {"rates": {"m1": 1.2, "m2": 0.5}, "overload": ["m1"], "max_min_ratio": 2.4, "std_dev": 0.35, "gini": 0.2}
+    after_snapshot = {"rates": {"m1": 0.8, "m2": 0.9}, "overload": [], "max_min_ratio": 1.1, "std_dev": 0.05, "gini": 0.03}
+    with patch("ai.tasks.call_ai", return_value=('{"explanation": "說明"}', None)) as call_ai_mock:
+        explanation = explain_reassign_with_ai(
+            {"T2": "m1"}, {"T2": "m2"}, {"before": snapshot, "after": after_snapshot},
+            {"m1": "小明", "m2": "小華"}, {"T2": "做海報"})
+    explain_prompt = call_ai_mock.call_args.args[0]
+    check(
+        "重排說明用任務名稱與姓名，不送標準差與 Gini",
+        explanation == "說明"
+        and "做海報" in explain_prompt and "小華" in explain_prompt
+        and "Gini" not in explain_prompt and "標準差" not in explain_prompt,
+    )
+
+    # 重排說明：剩下時間為 0 的人算不出負載率，要另外列出（端到端模擬時發現說明會漏掉請假到截止日的人）
+    snapshot_no_time = {**after_snapshot, "no_time": ["m3"]}
+    with patch("ai.tasks.call_ai", return_value=('{"explanation": "說明"}', None)) as call_ai_mock:
+        explain_reassign_with_ai(
+            {"T2": "m1"}, {"T2": "m2"}, {"before": snapshot_no_time, "after": snapshot_no_time},
+            {"m1": "小明", "m2": "小華", "m3": "小美"}, {"T2": "做海報"})
+    check("重排說明列出剩下沒有時間、但還有任務的組員",
+          "剩下沒有時間、但還有任務的組員" in call_ai_mock.call_args.args[0] and "小美" in call_ai_mock.call_args.args[0])
+
+    # 拆任務：方便分配與協作、同一份成果的步驟不拆碎、全員一起做的事只列一個
+    split_prompt = build_task_prompt("期末報告", "2026-12-31", 3, 3, {}, [], "", "replace")
+    check("拆任務提示詞包含拆的原則",
+          "同一份成果的前後步驟" in split_prompt and "全員參與" in split_prompt and "不要為了湊數拆細" in split_prompt)
+
+    # 拆任務帶專題期間（起始日到截止日的天數），工時規則提醒期間長短只是參考
+    period_prompt = build_task_prompt("期末報告", "2026-12-14", 2, 1, {}, [], "", "replace", "2026-12-07")
+    check("拆任務提示詞包含專題期間與天數，並說明期間長不代表份量大",
+          "專題期間 2026-12-07 到 2026-12-14，共 8 天" in period_prompt and "期間長不一定代表份量大" in period_prompt)
+
+    # 補充模式：和現有任務同名的不再加入；全部同名時提示沒有需要補充
+    with patch("ai.tasks.call_ai", return_value=('{"tasks": [{"title": "寫報告", "est_hours": 3}, {"title": "做簡報", "est_hours": 2}]}', None)):
+        partial, _ = split_tasks_with_ai("x", "2026-12-30", 3, 3, {}, [{"title": "寫報告", "est_hours": 3}], "", [], "add")
+        none_left = split_tasks_with_ai("x", "2026-12-30", 3, 3, {}, [{"title": "寫報告"}, "做簡報"], "", [], "add")
+    check("補充模式略過同名任務",
+          [task["title"] for task in partial] == ["做簡報"] and none_left == ([], ["AI 認為目前沒有需要補充的任務"]))
+
+    # 任務對話：AI 沒給類型時保留原本的類型（Haiku 實測時發現類型會被清掉）
+    original = [{"id": "T1", "title": "寫報告", "est_hours": 3, "category": "文書撰寫", "locked": False}]
+    with patch("ai.chat.call_ai", return_value=('{"reply": "好", "tasks": [{"id": "T1", "title": "寫報告", "est_hours": 4, "category": null}]}', None)):
+        _, kept = chat_about_tasks([], "背景", original, "改成 4 小時")
+    check("任務對話中 AI 沒給類型時保留原本的類型", kept[0]["category"] == "文書撰寫" and kept[0]["est_hours"] == 4.0)
+
+    # 可用時間：附上今天的日期與星期，才算得出「下週三」
+    availability_prompt = build_availability_prompt("下週三要考試", "2026-11-30", "2026-12-27", "2026-12-03")
+    check("可用時間提示詞附上今天的日期與星期", "今天是 2026-12-03（星期四）" in availability_prompt)
 
 
 def case_46():
@@ -741,6 +835,7 @@ def main():
     case_42()
     case_43()
     case_45()
+    case_prompts()
     case_46()
     case_49()
     case_task_editor_partial_rows()

@@ -683,6 +683,30 @@ def case_32_to_34_reassign_unfinished():
     )
 
 
+def case_51_reassign_skip_unfit_task():
+    """案例 51：優先挑的任務沒人接得下時，改試下一個可移動的任務。"""
+    members = [
+        {"id": "m1", "weekly_hours": 7, "unavailable_dates": [], "joined": None},
+        {"id": "m2", "weekly_hours": 7, "unavailable_dates": [], "joined": None},
+    ]
+    tasks = [
+        {"id": "T1", "est_hours": 10, "status": "doing", "assignee": "m1"},
+        {"id": "T2", "est_hours": 6, "status": "todo", "assignee": "m1"},
+        {"id": "T3", "est_hours": 3, "status": "todo", "assignee": "m1"},
+        {"id": "T4", "est_hours": 11, "status": "doing", "assignee": "m2"},
+    ]
+    check(
+        "案例 51 優先挑的任務沒人接得下時，改移下一個接得下的任務",
+        reassign_unfinished(
+            tasks,
+            members,
+            "2026-11-23",
+            "2026-11-30",
+            "2026-12-13",
+        ) == {"T3": "m2"},
+    )
+
+
 def main():
     """執行 B 的驗收案例。
     輸入：無
@@ -701,6 +725,7 @@ def main():
     case_30_copy_task_for_all()
     case_22_topo_order()
     case_32_to_34_reassign_unfinished()
+    case_51_reassign_skip_unfit_task()
     if not all(results):
         sys.exit(1)
 
