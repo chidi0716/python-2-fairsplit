@@ -18,7 +18,7 @@ from logic.fairness import (
     std_dev,
 )
 from logic.export import build_chat_context
-from logic.planner import assign_tasks
+from logic.planner import assign_tasks, pick_member
 
 results = []
 
@@ -254,6 +254,15 @@ def case_52():
         "案例 52 分配工時為 m1 6、m2 6、m3 5",
         calc_assigned_hours(tasks, {"m1": 10, "m2": 10, "m3": 10})
         == {"m1": 6, "m2": 6, "m3": 5},
+    )
+    check(
+        "案例 52 選人比較接下後總工時，而非負載率",
+        pick_member(
+            {"id": "T5", "est_hours": 1},
+            {"m1": 2, "m2": 3},
+            {"m1": 5, "m2": 20},
+            {},
+        ) == "m1",
     )
 
 
