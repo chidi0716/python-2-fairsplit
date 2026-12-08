@@ -18,6 +18,21 @@ def calc_load_rates(tasks, capacities):
     return rates
 
 
+def calc_assigned_hours(tasks, capacities):
+    # 做什麼：計算參與組員的分配工時；輸入：任務 list 與可用工時 dict；輸出：組員 id 對工時 dict。
+    hours = {
+        member_id: 0
+        for member_id, capacity in capacities.items()
+        if capacity > 0
+    }
+    for task in tasks:
+        member_id = task.get("assignee")
+        estimated_hours = task.get("est_hours")
+        if member_id in hours and estimated_hours is not None:
+            hours[member_id] += estimated_hours
+    return hours
+
+
 def format_load_formula(w, c):
     # 做什麼：建立負載率算式；輸入：分配工時 w 與可用工時 c；輸出：格式化算式 str。
     if c == 0:
@@ -215,12 +230,13 @@ def calc_total_burden(tasks):
     return member_burdens
 
 
-def summarize_fairness(rates, overload, names):
-    """產生負載率白話總結（spec 4.4）。
-    輸入：rates 負載率 dict；overload 超載組員 id list；names 組員 id → 姓名 dict
+def summarize_fairness(hours, capacities, overload, names):
+    """產生依分配工時比較的白話總結（spec 4.4）。
+    輸入：hours 分配工時 dict；capacities 可用工時 dict；overload 超載組員 id list；
+          names 組員 id → 姓名 dict
     輸出：str
     """
-    if not rates:
+    if not hours:
         return "還沒有分配結果"
 
     if overload:
@@ -235,14 +251,46 @@ def summarize_fairness(rates, overload, names):
         )
         return f"{member_names}的工作超過可用時間"
 
-    minimum_rate = min(rates.values())
-    maximum_rate = max(rates.values())
-    if maximum_rate - minimum_rate <= 0.2:
-        return (
-            f"分工平均：每人負載率在 {minimum_rate:.2f}–{maximum_rate:.2f} 之間，"
-            "沒有人超過可用時間"
+    def format_hours(value):
+        return f"{value:.1f}".rstrip("0").rstrip(".")
+
+    maximum_hours = max(hours.values())
+    limited_members = [
+        member_id
+        for member_id in hours
+        if capacities.get(member_id, 0) < maximum_hours
+    ]
+    balanced_members = [
+        member_id for member_id in hours if member_id not in limited_members
+    ]
+    if not balanced_members:
+        balanced_members = list(hours)
+    minimum_hours = min(hours[member_id] for member_id in balanced_members)
+
+    if maximum_hours - minimum_hours <= maximum_hours * 0.2:
+        if minimum_hours == maximum_hours:
+            summary = f"分工平均：每人約 {format_hours(maximum_hours)} 小時，沒有人超過可用時間"
+        else:
+            summary = (
+                f"分工平均：每人約 {format_hours(minimum_hours)}–"
+                f"{format_hours(maximum_hours)} 小時，沒有人超過可用時間"
+            )
+    else:
+        summary = (
+            f"分工有落差：每人從 {format_hours(minimum_hours)} 到 "
+            f"{format_hours(maximum_hours)} 小時，可以考慮調整"
         )
-    return (
-        f"分工有落差：負載率從 {minimum_rate:.2f} 到 {maximum_rate:.2f}，"
-        "可以考慮調整"
+
+    ordered_limited = [
+        member_id for member_id in names if member_id in limited_members
+    ]
+    ordered_limited.extend(
+        member_id for member_id in limited_members if member_id not in names
     )
+    for member_id in ordered_limited:
+        summary += (
+            f"；{names.get(member_id, member_id)}的可用時間只有 "
+            f"{format_hours(capacities[member_id])} 小時，分到 "
+            f"{format_hours(hours[member_id])} 小時"
+        )
+    return summary
