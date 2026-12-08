@@ -81,7 +81,6 @@ def _render_member_table(tasks, members, remaining):
     """（內部用）每人剩下的工作、剩下的時間、夠不夠，以及整個專題的總負擔（spec 4.7）；依名單順序。"""
     work = _remaining_work(tasks)
     burden = calc_total_burden(tasks)
-    capacities = st.session_state["capacities"]
     rows = []
     for member in members:
         member_id = member["id"]
@@ -89,8 +88,8 @@ def _render_member_table(tasks, members, remaining):
         if not member.get("active", True) and left == 0:
             continue
         time_left = remaining.get(member_id, 0)
-        if member_id in burden and capacities.get(member_id, 0) > 0:
-            burden_text = f"{burden[member_id]:g} 小時（{burden[member_id] / capacities[member_id]:.2f}）"
+        if member_id in burden:
+            burden_text = f"{burden[member_id]:g} 小時"
         else:
             burden_text = "—"
         row = {
@@ -101,7 +100,7 @@ def _render_member_table(tasks, members, remaining):
         }
         # 總負擔由 C 的 calc_total_burden 計算；還沒有結果時不顯示這一欄
         if burden:
-            row["整個專題的總負擔（總負擔率）"] = burden_text
+            row["整個專題的總負擔（小時）"] = burden_text
         rows.append(row)
     st.dataframe(pd.DataFrame(rows), hide_index=True)
     if burden:

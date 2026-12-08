@@ -4,7 +4,7 @@ from heapq import heappop, heappush
 
 from logic.capacity import calc_capacity
 
-SKILL_TOLERANCE = 0.1
+SKILL_TOLERANCE = 2
 
 
 def sort_tasks(tasks):
@@ -38,46 +38,42 @@ def pick_member(task, loads, capacities, skills):
 
     task_hours = task["est_hours"]
 
-    def find_best_member(member_ids):
-        best_member = member_ids[0]
-        best_rate = (
-            loads.get(best_member, 0) + task_hours
-        ) / capacities[best_member]
-
-        for member_id in member_ids[1:]:
-            new_rate = (
-                loads.get(member_id, 0) + task_hours
-            ) / capacities[member_id]
-            has_better_tie_break = (
-                new_rate == best_rate
-                and (
-                    capacities[member_id] > capacities[best_member]
-                    or (
-                        capacities[member_id] == capacities[best_member]
-                        and int(member_id[1:]) < int(best_member[1:])
-                    )
-                )
-            )
-            if new_rate < best_rate or has_better_tie_break:
-                best_member = member_id
-                best_rate = new_rate
-
-        return best_member, best_rate
-
-    best_member, best_rate = find_best_member(eligible_members)
-    category = task.get("category")
-    skilled_members = [
+    fitting_members = [
         member_id
         for member_id in eligible_members
-        if category is not None and category in skills.get(member_id, [])
+        if loads.get(member_id, 0) + task_hours <= capacities[member_id]
     ]
+    category = task.get("category")
+    if fitting_members:
+        def fitting_key(member_id):
+            return (
+                loads.get(member_id, 0) + task_hours,
+                -capacities[member_id],
+                int(member_id[1:]),
+            )
 
-    if skilled_members:
-        skilled_member, skilled_rate = find_best_member(skilled_members)
-        if skilled_rate <= best_rate + SKILL_TOLERANCE:
-            return skilled_member
+        best_member = min(fitting_members, key=fitting_key)
+        skilled_members = [
+            member_id
+            for member_id in fitting_members
+            if category is not None and category in skills.get(member_id, [])
+        ]
+        if skilled_members:
+            skilled_member = min(skilled_members, key=fitting_key)
+            if loads.get(skilled_member, 0) <= (
+                loads.get(best_member, 0) + SKILL_TOLERANCE
+            ):
+                return skilled_member
+        return best_member
 
-    return best_member
+    return min(
+        eligible_members,
+        key=lambda member_id: (
+            (loads.get(member_id, 0) + task_hours) / capacities[member_id],
+            -capacities[member_id],
+            int(member_id[1:]),
+        ),
+    )
 
 
 def assign_tasks(tasks, capacities, skills=None, only_unassigned=False):
@@ -99,7 +95,8 @@ def assign_tasks(tasks, capacities, skills=None, only_unassigned=False):
         loads[member_id] = 0
 
     assignments = {}
-    tasks_to_assign = []
+    skilled_tasks = []
+    other_tasks = []
     task_skills = skills or {}
 
     for task in tasks:
@@ -118,9 +115,17 @@ def assign_tasks(tasks, capacities, skills=None, only_unassigned=False):
                 if assignee in loads:
                     loads[assignee] += task["est_hours"]
         else:
-            tasks_to_assign.append(task)
+            category = task.get("category")
+            has_skilled_member = category is not None and any(
+                category in task_skills.get(member_id, [])
+                for member_id in eligible_capacities
+            )
+            if has_skilled_member:
+                skilled_tasks.append(task)
+            else:
+                other_tasks.append(task)
 
-    for task in sort_tasks(tasks_to_assign):
+    for task in sort_tasks(skilled_tasks) + sort_tasks(other_tasks):
         assignee = pick_member(task, loads, eligible_capacities, task_skills)
         assignments[task["id"]] = assignee
         loads[assignee] += task["est_hours"]
@@ -306,29 +311,14 @@ def reassign_unfinished(tasks, members, start, today, deadline):
             if task_to_move is None:
                 break
 
-            receiver = possible_receivers[0]
-            best_rate = (
-                total_burden[receiver] + task_hours
-            ) / total_capacities[receiver]
-            for candidate_id in possible_receivers[1:]:
-                new_rate = (
-                    total_burden[candidate_id] + task_hours
-                ) / total_capacities[candidate_id]
-                has_better_tie_break = (
-                    new_rate == best_rate
-                    and (
-                        total_capacities[candidate_id]
-                        > total_capacities[receiver]
-                        or (
-                            total_capacities[candidate_id]
-                            == total_capacities[receiver]
-                            and int(candidate_id[1:]) < int(receiver[1:])
-                        )
-                    )
-                )
-                if new_rate < best_rate or has_better_tie_break:
-                    receiver = candidate_id
-                    best_rate = new_rate
+            receiver = min(
+                possible_receivers,
+                key=lambda candidate_id: (
+                    total_burden[candidate_id] + task_hours,
+                    -total_capacities[candidate_id],
+                    int(candidate_id[1:]),
+                ),
+            )
 
             current_assignees[task_to_move["id"]] = receiver
             remaining_work[member_id] -= task_hours
@@ -355,27 +345,14 @@ def reassign_unfinished(tasks, members, start, today, deadline):
         if not possible_receivers:
             continue
 
-        receiver = possible_receivers[0]
-        best_rate = (
-            total_burden[receiver] + task_hours
-        ) / total_capacities[receiver]
-        for candidate_id in possible_receivers[1:]:
-            new_rate = (
-                total_burden[candidate_id] + task_hours
-            ) / total_capacities[candidate_id]
-            has_better_tie_break = (
-                new_rate == best_rate
-                and (
-                    total_capacities[candidate_id] > total_capacities[receiver]
-                    or (
-                        total_capacities[candidate_id] == total_capacities[receiver]
-                        and int(candidate_id[1:]) < int(receiver[1:])
-                    )
-                )
-            )
-            if new_rate < best_rate or has_better_tie_break:
-                receiver = candidate_id
-                best_rate = new_rate
+        receiver = min(
+            possible_receivers,
+            key=lambda member_id: (
+                total_burden[member_id] + task_hours,
+                -total_capacities[member_id],
+                int(member_id[1:]),
+            ),
+        )
 
         current_assignees[task["id"]] = receiver
         remaining_work[receiver] += task_hours

@@ -5,6 +5,7 @@ import math
 from datetime import date, timedelta
 
 from logic.capacity import effective_hours
+from logic.fairness import calc_assigned_hours, calc_load_rates
 from logic.task_ops import CATEGORIES
 
 # 備份檔的格式版本（spec 14）
@@ -214,18 +215,28 @@ def build_chat_context(project, members, tasks, capacities, today):
     if not any(task.get("assignee") for task in tasks):
         lines.append("尚未分配")
     else:
+        assigned_hours = calc_assigned_hours(tasks, capacities)
+        load_rates = calc_load_rates(tasks, capacities)
         for member in members:
             capacity = capacities.get(member["id"], 0)
-            if capacity <= 0:
-                lines.append(f"{member['name']}：沒有可用時間（未參與）")
-                continue
+            member_tasks = [
+                task for task in tasks if task.get("assignee") == member["id"]
+            ]
             assigned = sum(
-                task["est_hours"] for task in tasks
-                if task.get("assignee") == member["id"] and task.get("est_hours") is not None
+                task["est_hours"]
+                for task in member_tasks
+                if task.get("est_hours") is not None
             )
+            if capacity <= 0:
+                lines.append(
+                    f"{member['name']}：沒有可用時間（未參與），已分配 "
+                    f"{_format_hours(assigned)} 小時，負載率不計算"
+                )
+                continue
             lines.append(
                 f"{member['name']}：可用 {_format_hours(round(capacity, 1))} 小時，"
-                f"分到 {_format_hours(assigned)} 小時，負載率 {assigned / capacity:.2f}"
+                f"已分配 {_format_hours(assigned_hours.get(member['id'], 0))} 小時，"
+                f"負載率 {load_rates.get(member['id'], 0):.2f}"
             )
 
     return "\n".join(lines)

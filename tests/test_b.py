@@ -128,7 +128,7 @@ def case_25_joined_capacity():
 
 
 def case_1_to_4():
-    """案例 1 至 4：檢查不同工時、零可用與超載時的分配。"""
+    """案例 1 至 4：檢查工時平均、零可用與超載時的分配。"""
     equal_capacities = {"m1": 10, "m2": 10}
     equal_tasks = [
         {"id": "T1", "est_hours": 5},
@@ -154,10 +154,10 @@ def case_1_to_4():
         sorted_tasks is not same_hours_tasks and same_hours_tasks[0]["id"] == "T10",
     )
     check(
-        "新負載率並列時優先可用工時較大的組員",
+        "放得下的組員接下後工時相同時優先可用工時較大者",
         pick_member(
             {"id": "T1", "est_hours": 2},
-            {"m1": 0, "m2": 2},
+            {"m1": 0, "m2": 0},
             {"m1": 5, "m2": 10},
             {},
         ) == "m2",
@@ -169,9 +169,9 @@ def case_1_to_4():
         {"id": "T3", "est_hours": 1},
     ]
     check(
-        "案例 2 不均等分配",
+        "案例 2 在可用時間限制內平均總工時",
         assign_tasks(unequal_tasks, {"m1": 10, "m2": 5})
-        == {"T1": "m1", "T2": "m2", "T3": "m1"},
+        == {"T1": "m1", "T2": "m2", "T3": "m2"},
     )
 
     zero_capacity_tasks = [
@@ -189,7 +189,7 @@ def case_1_to_4():
         {"id": "T2", "est_hours": 4},
     ]
     check(
-        "案例 4 超載時仍完成分配",
+        "案例 4 沒有人放得下時依負載率完成分配",
         assign_tasks(overload_tasks, {"m1": 5, "m2": 5})
         == {"T1": "m1", "T2": "m2"},
     )
@@ -200,7 +200,7 @@ def case_1_to_4():
 
 
 def case_9_and_18():
-    """案例 9、18：固定與已完成任務保留原指派並計入負載。"""
+    """案例 9、18：固定與已完成任務保留原指派並計入分配工時。"""
     capacities = {"m1": 10, "m2": 10}
     locked_tasks = [
         {"id": "T1", "est_hours": 5, "assignee": "m2", "locked": True},
@@ -209,7 +209,7 @@ def case_9_and_18():
     ]
     expected = {"T1": "m2", "T2": "m1", "T3": "m1"}
     check(
-        "案例 9 固定任務保留並計入負載",
+        "案例 9 固定任務保留並計入總工時",
         assign_tasks(locked_tasks, capacities) == expected,
     )
 
@@ -219,13 +219,13 @@ def case_9_and_18():
         {"id": "T3", "est_hours": 2},
     ]
     check(
-        "案例 18 已完成任務不重分並計入負載",
+        "案例 18 已完成任務不重分並計入總工時",
         assign_tasks(completed_tasks, capacities) == expected,
     )
 
 
 def case_20_and_21():
-    """案例 20、21：依組員擅長項目判斷是否採用擅長者。"""
+    """案例 20、21：擅長任務優先分配並檢查容許差距。"""
     skill_within_tolerance = [
         {"id": "T1", "est_hours": 4, "category": "簡報製作"},
         {"id": "T2", "est_hours": 3},
@@ -267,7 +267,7 @@ def case_26_to_28():
         {"id": "T2", "est_hours": 3, "category": "簡報製作"},
     ]
     check(
-        "案例 26 擅長者中選負載率最低的 m3",
+        "案例 26 擅長者中選接下後總工時最少的 m3",
         assign_tasks(
             skill_tasks,
             {"m1": 10, "m2": 10, "m3": 10},
@@ -672,7 +672,7 @@ def case_32_to_34_reassign_unfinished():
         {"id": "T2", "est_hours": 3, "status": "todo", "assignee": None},
     ]
     check(
-        "案例 34 將未指派任務交給總負擔率較低者",
+        "案例 34 將未指派任務交給接下後總負擔最少者",
         reassign_unfinished(
             unassigned_tasks,
             members[:2],
@@ -680,6 +680,26 @@ def case_32_to_34_reassign_unfinished():
             "2026-11-30",
             "2026-12-13",
         ) == {"T2": "m2"},
+    )
+
+    uneven_capacity_members = [
+        {"id": "m1", "weekly_hours": 20, "unavailable_dates": [], "joined": None},
+        {"id": "m2", "weekly_hours": 5, "unavailable_dates": [], "joined": None},
+    ]
+    uneven_capacity_tasks = [
+        {"id": "T1", "est_hours": 10, "status": "todo", "assignee": "m1"},
+        {"id": "T2", "est_hours": 3, "status": "todo", "assignee": "m2"},
+        {"id": "T3", "est_hours": 3, "status": "todo", "assignee": None},
+    ]
+    check(
+        "重排以接下後總負擔選人，不按負載率排序",
+        reassign_unfinished(
+            uneven_capacity_tasks,
+            uneven_capacity_members,
+            "2026-11-23",
+            "2026-11-30",
+            "2026-12-13",
+        ) == {"T3": "m2"},
     )
 
 
