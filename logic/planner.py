@@ -23,10 +23,11 @@ def sort_tasks(tasks):
     return sorted_tasks
 
 
-def pick_member(task, loads, capacities, skills):
+def pick_member(task, loads, capacities, skills, share=None):
     """選出接下這個任務的組員（spec 4.3 第 4、5 步）。
-    輸入：task 任務 dict；loads 目前工時 dict；capacities 可用工時 dict；skills 擅長 dict
-    輸出：組員 id str
+    輸入：task 任務 dict；loads 目前工時 dict；capacities 可用工時 dict；skills 擅長 dict；
+    share 平均分配量 float（第一輪才傳）
+    輸出：組員 id str；第一輪沒有合適的擅長者時回傳 None
     """
     eligible_members = []
     for member_id in capacities:
@@ -43,7 +44,16 @@ def pick_member(task, loads, capacities, skills):
         for member_id in eligible_members
         if loads.get(member_id, 0) + task_hours <= capacities[member_id]
     ]
-    category = task.get("category")
+    if share is not None:
+        # 第一輪：只考慮擅長、放得下且接下後不超過 share + SKILL_TOLERANCE 的人；沒有就留到第二輪
+        fitting_members = [
+            member_id
+            for member_id in fitting_members
+            if task.get("category") in skills.get(member_id, [])
+            and loads.get(member_id, 0) + task_hours <= share + SKILL_TOLERANCE
+        ]
+        if not fitting_members:
+            return None
     if fitting_members:
         def fitting_key(member_id):
             return (
@@ -52,19 +62,7 @@ def pick_member(task, loads, capacities, skills):
                 int(member_id[1:]),
             )
 
-        best_member = min(fitting_members, key=fitting_key)
-        skilled_members = [
-            member_id
-            for member_id in fitting_members
-            if category is not None and category in skills.get(member_id, [])
-        ]
-        if skilled_members:
-            skilled_member = min(skilled_members, key=fitting_key)
-            if loads.get(skilled_member, 0) <= (
-                loads.get(best_member, 0) + SKILL_TOLERANCE
-            ):
-                return skilled_member
-        return best_member
+        return min(fitting_members, key=fitting_key)
 
     return min(
         eligible_members,
@@ -74,6 +72,20 @@ def pick_member(task, loads, capacities, skills):
             int(member_id[1:]),
         ),
     )
+
+
+def calc_share(capacities, total):
+    """把總工時平均分給每人，可用工時不到平均的人以可用工時計，回傳其他人各分到的工時（spec 4.3 第 3 步）。
+    輸入：capacities 可用工時 dict（皆 > 0）；total 總工時 float
+    輸出：float
+    """
+    share = 0
+    for index, member_id in enumerate(sorted(capacities, key=capacities.get)):
+        share = total / (len(capacities) - index)
+        if capacities[member_id] >= share:
+            break
+        total -= capacities[member_id]
+    return share
 
 
 def assign_tasks(tasks, capacities, skills=None, only_unassigned=False):
@@ -95,8 +107,7 @@ def assign_tasks(tasks, capacities, skills=None, only_unassigned=False):
         loads[member_id] = 0
 
     assignments = {}
-    skilled_tasks = []
-    other_tasks = []
+    pending_tasks = []
     task_skills = skills or {}
 
     for task in tasks:
@@ -115,17 +126,20 @@ def assign_tasks(tasks, capacities, skills=None, only_unassigned=False):
                 if assignee in loads:
                     loads[assignee] += task["est_hours"]
         else:
-            category = task.get("category")
-            has_skilled_member = category is not None and any(
-                category in task_skills.get(member_id, [])
-                for member_id in eligible_capacities
-            )
-            if has_skilled_member:
-                skilled_tasks.append(task)
-            else:
-                other_tasks.append(task)
+            pending_tasks.append(task)
 
-    for task in sort_tasks(skilled_tasks) + sort_tasks(other_tasks):
+    total = sum(loads.values()) + sum(task["est_hours"] for task in pending_tasks)
+    share = calc_share(eligible_capacities, total)
+    later_tasks = []
+    for task in sort_tasks(pending_tasks):
+        assignee = pick_member(task, loads, eligible_capacities, task_skills, share)
+        if assignee is None:
+            later_tasks.append(task)
+            continue
+        assignments[task["id"]] = assignee
+        loads[assignee] += task["est_hours"]
+
+    for task in later_tasks:
         assignee = pick_member(task, loads, eligible_capacities, task_skills)
         assignments[task["id"]] = assignee
         loads[assignee] += task["est_hours"]
@@ -228,6 +242,31 @@ def topo_order(tasks):
     return [], "偵測到循環依賴"
 
 
+def pick_receiver(task, receivers, total_burden, total_capacities, members):
+    """重排時選出接手的組員（spec 4.7 第 3 步）。
+    輸入：task 任務 dict；receivers 接得下的組員 id list；total_burden 總負擔 dict；
+    total_capacities 整個專題的可用工時 dict；members 組員 list[dict]
+    輸出：組員 id str
+    """
+    def burden_key(member_id):
+        return (
+            total_burden[member_id] + task["est_hours"],
+            -total_capacities[member_id],
+            int(member_id[1:]),
+        )
+
+    best_member = min(receivers, key=burden_key)
+    skills = {member["id"]: member.get("skills", []) for member in members}
+    skilled_members = [
+        member_id for member_id in receivers if task.get("category") in skills[member_id]
+    ]
+    if skilled_members:
+        skilled_member = min(skilled_members, key=burden_key)
+        if total_burden[skilled_member] <= total_burden[best_member] + SKILL_TOLERANCE:
+            return skilled_member
+    return best_member
+
+
 def reassign_unfinished(tasks, members, start, today, deadline):
     """依最少變動原則重排未開始任務並分配未指派任務（spec 4.7）。
     輸入：tasks 任務 list[dict]；members 已補有效時數的組員 list[dict]；
@@ -311,13 +350,8 @@ def reassign_unfinished(tasks, members, start, today, deadline):
             if task_to_move is None:
                 break
 
-            receiver = min(
-                possible_receivers,
-                key=lambda candidate_id: (
-                    total_burden[candidate_id] + task_hours,
-                    -total_capacities[candidate_id],
-                    int(candidate_id[1:]),
-                ),
+            receiver = pick_receiver(
+                task_to_move, possible_receivers, total_burden, total_capacities, members
             )
 
             current_assignees[task_to_move["id"]] = receiver
@@ -345,13 +379,8 @@ def reassign_unfinished(tasks, members, start, today, deadline):
         if not possible_receivers:
             continue
 
-        receiver = min(
-            possible_receivers,
-            key=lambda member_id: (
-                total_burden[member_id] + task_hours,
-                -total_capacities[member_id],
-                int(member_id[1:]),
-            ),
+        receiver = pick_receiver(
+            task, possible_receivers, total_burden, total_capacities, members
         )
 
         current_assignees[task["id"]] = receiver

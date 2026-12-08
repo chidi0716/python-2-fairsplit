@@ -266,18 +266,19 @@ def summarize_fairness(hours, capacities, overload, names):
     if not balanced_members:
         balanced_members = list(hours)
     minimum_hours = min(hours[member_id] for member_id in balanced_members)
+    who = "其他人" if limited_members else "每人"
 
-    if maximum_hours - minimum_hours <= maximum_hours * 0.2:
+    if maximum_hours - minimum_hours <= max(maximum_hours * 0.2, 2):
         if minimum_hours == maximum_hours:
-            summary = f"分工平均：每人約 {format_hours(maximum_hours)} 小時，沒有人超過可用時間"
+            summary = f"分工平均：{who}約 {format_hours(maximum_hours)} 小時，沒有人超過可用時間"
         else:
             summary = (
-                f"分工平均：每人約 {format_hours(minimum_hours)}–"
+                f"分工平均：{who}約 {format_hours(minimum_hours)}–"
                 f"{format_hours(maximum_hours)} 小時，沒有人超過可用時間"
             )
     else:
         summary = (
-            f"分工有落差：每人從 {format_hours(minimum_hours)} 到 "
+            f"分工有落差：{who}從 {format_hours(minimum_hours)} 到 "
             f"{format_hours(maximum_hours)} 小時，可以考慮調整"
         )
 
@@ -287,10 +288,10 @@ def summarize_fairness(hours, capacities, overload, names):
     ordered_limited.extend(
         member_id for member_id in limited_members if member_id not in names
     )
-    for member_id in ordered_limited:
-        summary += (
-            f"；{names.get(member_id, member_id)}的可用時間只有 "
-            f"{format_hours(capacities[member_id])} 小時，分到 "
-            f"{format_hours(hours[member_id])} 小時"
+    if ordered_limited:
+        summary += "；可用時間較少：" + "、".join(
+            f"{names.get(member_id, member_id)}（分到 {format_hours(hours[member_id])}"
+            f"／可用 {format_hours(capacities[member_id])} 小時）"
+            for member_id in ordered_limited
         )
     return summary

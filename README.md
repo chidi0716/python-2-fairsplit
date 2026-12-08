@@ -9,12 +9,12 @@
 給小組組長（或負責分工的那一位）使用：
 
 1. **任務拆解與編輯**：AI 把專題描述（可附上課程公告、截圖、PDF、PPT）拆成任務、估工時並標類型；組長可逐項修改，工時留空可讓 AI 補估，也能拆給多人或設為全員參與，或直接對 AI 說要怎麼改。
-2. **可用時間與自動分配**：每人填每週可用小時與擅長項目（留空就當成和大家一樣），程式用貪心法分配：每人總工時盡量平均、不超過自己的可用時間，有人擅長的任務先分給擅長的人；可手動改負責人並固定，也能復原。
+2. **可用時間與自動分配**：每人填每週可用小時與擅長項目（留空就當成和大家一樣），程式用貪心法分配：每人總工時盡量平均、不超過自己的可用時間，擅長的任務先分給擅長的人（他的總工時不超過平均分配量加 2 小時）；可手動改負責人並固定，也能復原。
 3. **公平指標與進度**：一句白話總結、每人總工時與負載率（附算式）、工作量佔比與時間佔比、依人查看，不做排名；分工結果可一鍵複製貼到群組。專題進行中回來更新狀態與實際工時，有人請假或進度落後時，只做最少變動的重排。
 
 AI 只負責拆任務、估工時、解析可用時間與回答問題；分配與所有指標都由 Python 計算，可以手算驗證，AI 的修改要按「套用」才會寫入。
 
-> 規格 v2.0（2026-11-30）定案，上述功能開發中，預計 12/07 試用前完成；完整規則見 spec 第 3、4 節。
+> 目前版本為規格 v2.2（2026-12-08），上述功能都已完成，並跑過全功能驗證（極端情況、隨機分配與 AI 對話情境）；完整規則見 spec 第 3、4 節。
 
 ## 環境需求
 
@@ -67,7 +67,7 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-資料會自動存在 `data/`。側欄可以隨時下載備份、還原備份，或按「新專題」清空；刪除 `data/` 裡的 JSON 檔也能清除全部資料。想先看看效果，可以用側欄「試用範例」載入 4 人小組的範例（會覆蓋目前資料）：「只有專題說明與組員」從 AI 拆任務開始，「剛開始分工」已有任務與可用時間，「專題進行中（第 2 週）」可以試追進度。
+資料會自動存在 `data/`。側欄可以隨時下載備份、還原備份，或按「新專題」清空；刪除 `data/` 裡的 JSON 檔也能清除全部資料。想先看看效果，可以用側欄「試用範例」載入 4 人小組的範例（會覆蓋目前資料）：「只有專題說明與組員」從 AI 拆任務開始，「剛開始分工」已有 11 個任務與可用時間（有人沒填時數、有人時間較少、有一個固定的任務），「專題進行中（第 2 週）」可以試追進度、低估提醒與重排建議。
 
 ## 測試
 
@@ -111,7 +111,7 @@ python -m tests.test_a
 | `ui/reassign.py` | 分頁 3：追進度與重排 | A |
 | `tests/test_a.py`～`test_d.py` | 各人的驗收案例 | A～D |
 | `run_tests.py` | 依序執行四個測試檔 | B |
-| `data/demo/` | Demo 與開發用的範例資料 | B |
+| `data/demo/` | Demo 與開發用的範例資料（v2.2 起由 A 更新） | B |
 | `docs/ai-log.md` | AI 協作紀錄目錄 | A |
 | `docs/ai-log/A.md`～`D.md` | 各人的 AI 協作紀錄 | 各人 |
 | `docs/interviews.md` | 去識別化訪談紀錄 | D |
@@ -140,7 +140,7 @@ python -m tests.test_a
 
 | 組員 | 負責的檔案 | 使用的工具 | AI 協助的部分 | 組員自己做的部分 |
 |---|---|---|---|---|
-| A 林其棣 | `app.py`、`logic/storage.py`、`logic/members.py`、`logic/export.py`、`ui/guide.py`、`ui/state.py`、`ui/availability.py`、`ui/assign.py`、`ui/reassign.py`、`tests/test_a.py`、`docs/spec.md`、`README.md` | Claude、Claude Code | 規格書撰寫與修訂、上述程式與測試的初稿、審查組員分支、畫面自動測試 | 需求與設計決定（例如刪除組員後的處理、第二版的規則）、審查與合併所有 PR、決定規格變更 |
+| A 林其棣 | `app.py`、`logic/storage.py`、`logic/members.py`、`logic/export.py`、`ui/guide.py`、`ui/state.py`、`ui/availability.py`、`ui/assign.py`、`ui/reassign.py`、`tests/test_a.py`、`docs/spec.md`、`README.md` | Claude、Claude Code | 規格書撰寫與修訂、上述程式與測試的初稿、審查組員分支、畫面自動測試、全功能驗證；v2.2 規則修改（分配、白話總結、重排選人、分工意見提示詞，改到 `logic/planner.py`、`logic/fairness.py`、`ai/chat.py`、`tests/test_c.py`）與試用範例 | 需求與設計決定（例如刪除組員後的處理、第二版與 v2.1、v2.2 的規則）、審查與合併所有 PR、決定規格變更 |
 | B 董謙耀 | `logic/capacity.py`、`logic/planner.py`、`logic/task_ops.py`、`run_tests.py`、`data/demo/`、`tests/test_b.py` | GitHub Copilot | 上述程式、測試與範例資料的初稿 | 對照規格與驗收案例檢查結果、依審查意見修正 |
 | C 鄭勤翰 | `logic/fairness.py`、`ui/metrics.py`、`tests/test_c.py`、`docs/trials.md` | GitHub Copilot | 上述程式與測試的初稿、試用紀錄表格 | 試用與判準結果記錄、檢查畫面與規格是否一致 |
 | D 黃政捷 | `ai/`、`logic/validators.py`、`ui/tasks.py`、`tests/test_d.py`、`docs/interviews.md` | GitHub Copilot | 上述程式與測試的初稿 | AI 供應商實測（準備正確答案、評分與計時）、訪談 2 位並整理紀錄 |

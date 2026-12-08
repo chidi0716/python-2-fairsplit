@@ -8,7 +8,10 @@
         "2026-12-01"
       ],
       "active": true,
-      "skills": ["資料蒐集", "文書撰寫"],
+      "skills": [
+        "資料蒐集",
+        "文書撰寫"
+      ],
       "joined": null
     },
     {
@@ -17,16 +20,22 @@
       "weekly_hours": 6,
       "unavailable_dates": [],
       "active": true,
-      "skills": ["簡報製作"],
+      "skills": [
+        "簡報製作",
+        "上台報告"
+      ],
       "joined": null
     },
     {
       "id": "m3",
       "name": "組員丙",
-      "weekly_hours": 5,
+      "weekly_hours": 4,
       "unavailable_dates": [],
       "active": true,
-      "skills": ["程式開發", "美編設計"],
+      "skills": [
+        "程式開發",
+        "美編設計"
+      ],
       "joined": null
     },
     {
@@ -35,7 +44,7 @@
       "weekly_hours": null,
       "unavailable_dates": [],
       "active": true,
-      "skills": ["統整協調"],
+      "skills": [],
       "joined": null
     }
   ]

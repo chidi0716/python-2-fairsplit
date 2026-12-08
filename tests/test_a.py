@@ -1,4 +1,4 @@
-# A 的驗收案例（負責：A）：案例 6、12、13、14、38、39、40、44、47、48（spec 第 17 節）
+# A 的驗收案例（負責：A）：案例 6、12、13、14、38、39、40、44、47、48、50、56–58（spec 第 17 節）
 # 執行方式：在專案根目錄執行 python -m tests.test_a
 # 案例 12、13 的畫面部分以手動操作檢查，這裡只測邏輯。
 import sys
@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import ui.state
 from logic.export import build_backup, build_chat_context, format_summary, format_week, normalize_data, parse_backup
+from logic.planner import assign_tasks, calc_share, reassign_unfinished
 from logic.members import next_member_id, parse_member_names, remove_member
 from logic.storage import load_json, save_json
 from ui.state import redo_last, track_history, undo_last, update_tasks
@@ -292,6 +293,43 @@ def member_id_cases():
     check("數字比大小而不是比字串", next_member_id([{"id": "m9"}, {"id": "m10"}]) == "m11")
 
 
+def case_56_to_58():
+    """案例 56–58：平均分配量、多類型擅長的兩輪分配、重排優先給擅長者。"""
+    check(
+        "案例 56 平均分配量：可用工時不到平均的人以可用工時計",
+        calc_share({"m1": 4, "m2": 20, "m3": 20}, 24) == 10
+        and calc_share({"m1": 10, "m2": 10}, 7) == 3.5,
+    )
+    tasks = [
+        {"id": "T1", "est_hours": 8},
+        {"id": "T2", "est_hours": 6, "category": "程式開發"},
+        {"id": "T3", "est_hours": 6, "category": "文書撰寫"},
+        {"id": "T4", "est_hours": 2, "category": "程式開發"},
+    ]
+    check(
+        "案例 57 擅長者在平均分配量加 2 小時內拿到第二個擅長任務",
+        assign_tasks(
+            tasks,
+            {"m1": 20, "m2": 20, "m3": 20},
+            {"m1": ["程式開發"], "m2": ["文書撰寫"]},
+        )
+        == {"T2": "m1", "T3": "m2", "T4": "m1", "T1": "m3"},
+    )
+    members = [
+        {"id": member_id, "name": member_id, "weekly_hours": 7, "unavailable_dates": [],
+         "active": True, "skills": skills, "joined": None}
+        for member_id, skills in [("m1", []), ("m2", []), ("m3", ["程式開發"])]
+    ]
+    tasks = [
+        {"id": "T1", "est_hours": 4, "assignee": "m1", "status": "todo"},
+        {"id": "T2", "est_hours": 3, "assignee": None, "status": "todo", "category": "程式開發"},
+    ]
+    check(
+        "案例 58 重排時總負擔差 2 小時內優先給擅長者",
+        reassign_unfinished(tasks, members, "2026-11-23", "2026-11-30", "2026-12-13") == {"T2": "m3"},
+    )
+
+
 def remove_tmp_dir():
     """刪掉測試用的暫存資料夾。"""
     if not TMP_DIR.exists():
@@ -326,6 +364,7 @@ def main():
         case_50()
         case_47()
         week_cases()
+        case_56_to_58()
     finally:
         remove_tmp_dir()
     if not all(results):
