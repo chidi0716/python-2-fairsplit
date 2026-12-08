@@ -9,8 +9,8 @@
 給小組組長（或負責分工的那一位）使用：
 
 1. **任務拆解與編輯**：AI 把專題描述（可附上課程公告、截圖、PDF、PPT）拆成任務、估工時並標類型；組長可逐項修改，工時留空可讓 AI 補估，也能拆給多人或設為全員參與，或直接對 AI 說要怎麼改。
-2. **可用時間與自動分配**：每人填每週可用小時與擅長項目（留空就當成和大家一樣），程式依負載率用貪心法分配，差距不大時優先給擅長的人；可手動改負責人並固定，也能復原。
-3. **公平指標與進度**：一句白話總結、每人負載率（附算式）、工作量佔比與時間佔比、依人查看，不做排名；分工結果可一鍵複製貼到群組。專題進行中回來更新狀態與實際工時，有人請假或進度落後時，只做最少變動的重排。
+2. **可用時間與自動分配**：每人填每週可用小時與擅長項目（留空就當成和大家一樣），程式用貪心法分配：每人總工時盡量平均、不超過自己的可用時間，有人擅長的任務先分給擅長的人；可手動改負責人並固定，也能復原。
+3. **公平指標與進度**：一句白話總結、每人總工時與負載率（附算式）、工作量佔比與時間佔比、依人查看，不做排名；分工結果可一鍵複製貼到群組。專題進行中回來更新狀態與實際工時，有人請假或進度落後時，只做最少變動的重排。
 
 AI 只負責拆任務、估工時、解析可用時間與回答問題；分配與所有指標都由 Python 計算，可以手算驗證，AI 的修改要按「套用」才會寫入。
 
@@ -114,21 +114,21 @@ python -m tests.test_a
 | `data/demo/` | Demo 與開發用的範例資料 | B |
 | `docs/ai-log.md` | AI 協作紀錄目錄 | A |
 | `docs/ai-log/A.md`～`D.md` | 各人的 AI 協作紀錄 | 各人 |
-| `docs/interviews.md` | 去識別化訪談紀錄 | C |
+| `docs/interviews.md` | 去識別化訪談紀錄 | D |
 | `docs/trials.md` | 試用紀錄與 7.2 判準結果 | C |
 
 組員：A 林其棣、B 董謙耀、C 鄭勤翰、D 黃政捷。
 
 ## 開發流程
 
-- `main` 只放能執行的版本；組員不直接 commit 到 `main`（規格與函式空殼由 A 整合後直接更新）。
+- `main` 只放能執行的版本；組員不直接 commit 到 `main`（規格、函式空殼與 A 的整合修改由 A 直接更新）。
 - 每人在 `feat-<組員代號>-<功能>` 分支開發，例如 `feat-B-assign`。
-- 每完成一個函式就發 Pull Request，至少一位其他組員看過再合併。
+- 每完成一個函式就發 Pull Request，自己確認過後由 A 審查、合併。
 - 發 PR 前先執行 `python run_tests.py`，全部通過才發。
 - commit 訊息用中文寫「做了什麼」，例如「新增 gini 函式與案例 1、2 測試」。
-- 只修改自己負責的檔案；要改別人的檔案，先請負責人改。
+- 每個檔案開頭的註解寫著負責人；需要時其他組員也可以修改。
 - 函式名稱、參數與回傳型別以 `docs/spec.md` 第 16 節為準；要改函式表、資料格式或共用 key，向 A 提出，由 A 決定並更新 spec、通知受影響的組員。
-- 程式以外的成果（訪談彙整、試用紀錄、AI 實測、AI 協作紀錄）也寫進 `docs/`，由負責人自己 commit。
+- 程式以外的成果（訪談紀錄、試用紀錄、AI 實測、AI 協作紀錄）也寫進 `docs/`，由負責人自己 commit。
 - 用 AI 程式助手時，提示詞開頭貼上 `docs/spec.md` 第 13 節的「固定前提」。
 
 ## AI 協助標示
@@ -142,8 +142,8 @@ python -m tests.test_a
 |---|---|---|---|---|
 | A 林其棣 | `app.py`、`logic/storage.py`、`logic/members.py`、`logic/export.py`、`ui/guide.py`、`ui/state.py`、`ui/availability.py`、`ui/assign.py`、`ui/reassign.py`、`tests/test_a.py`、`docs/spec.md`、`README.md` | Claude、Claude Code | 規格書撰寫與修訂、上述程式與測試的初稿、審查組員分支、畫面自動測試 | 需求與設計決定（例如刪除組員後的處理、第二版的規則）、審查與合併所有 PR、決定規格變更 |
 | B 董謙耀 | `logic/capacity.py`、`logic/planner.py`、`logic/task_ops.py`、`run_tests.py`、`data/demo/`、`tests/test_b.py` | GitHub Copilot | 上述程式、測試與範例資料的初稿 | 對照規格與驗收案例檢查結果、依審查意見修正 |
-| C 鄭勤翰 | `logic/fairness.py`、`ui/metrics.py`、`tests/test_c.py`、`docs/interviews.md`、`docs/trials.md` | GitHub Copilot | 上述程式與測試的初稿、試用紀錄表格 | 訪談彙整、試用與判準結果記錄、檢查畫面與規格是否一致 |
-| D 黃政捷 | `ai/`、`logic/validators.py`、`ui/tasks.py`、`tests/test_d.py` | GitHub Copilot | 上述程式與測試的初稿 | AI 供應商實測（準備正確答案、評分與計時）、訪談紀錄整理 |
+| C 鄭勤翰 | `logic/fairness.py`、`ui/metrics.py`、`tests/test_c.py`、`docs/trials.md` | GitHub Copilot | 上述程式與測試的初稿、試用紀錄表格 | 試用與判準結果記錄、檢查畫面與規格是否一致 |
+| D 黃政捷 | `ai/`、`logic/validators.py`、`ui/tasks.py`、`tests/test_d.py`、`docs/interviews.md` | GitHub Copilot | 上述程式與測試的初稿 | AI 供應商實測（準備正確答案、評分與計時）、訪談 2 位並整理紀錄 |
 
 - 所有程式都經過負責人檢查，並以 `python run_tests.py` 執行 spec 第 17 節的驗收案例；案例的預期結果都已手算，寫在規格書裡，不是看程式跑出什麼就填什麼。
 - 訪談內容、試用結果與 AI 實測的數字都由組員實際取得，不讓 AI 編寫（spec 第 10 節）。
