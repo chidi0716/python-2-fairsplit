@@ -227,7 +227,7 @@ def _render_project_info():
     if "app_deadline" not in st.session_state:
         st.session_state["app_deadline"] = _parse_date(project["deadline"])
 
-    with st.sidebar.expander("修改專題名稱與期間"):
+    with st.sidebar.expander("修改專題名稱與期間", key="app_project_expander"):
         name = st.text_input("專題名稱", key="app_project_name")
         start = st.date_input("起始日", key="app_start")
         deadline = st.date_input("截止日", key="app_deadline")
@@ -393,7 +393,7 @@ def _render_data_tools():
     )
     backup_name = f"FairSplit備份_{date.today().isoformat()}.json"
 
-    with st.sidebar.expander("資料備份"):
+    with st.sidebar.expander("資料備份", key="app_backup_expander"):
         st.download_button("下載備份", data=backup_text, file_name=backup_name,
                            mime="application/json", width="stretch")
         st.file_uploader("還原備份（會覆蓋目前的資料）", type=["json"], key="app_restore_file")
@@ -403,13 +403,13 @@ def _render_data_tools():
         if error:
             st.error(error)
 
-    with st.sidebar.expander("新專題"):
+    with st.sidebar.expander("新專題", key="app_new_expander"):
         st.caption("會清空專題、組員與任務。")
         st.download_button("先下載備份", data=backup_text, file_name=backup_name,
                            mime="application/json", key="app_new_backup", width="stretch")
         st.button("確定清空，開始新專題", on_click=_new_project, width="stretch")
 
-    with st.sidebar.expander("試用範例"):
+    with st.sidebar.expander("試用範例", key="app_demo_expander"):
         st.caption("會覆蓋目前的資料。")
         st.button("載入範例：只有專題說明與組員", key="app_demo_blank", on_click=_load_demo, args=(0, False),
                   width="stretch")

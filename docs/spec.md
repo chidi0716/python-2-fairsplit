@@ -934,6 +934,7 @@ B 只寫 `logic/` 函式，不直接讀寫 `st.session_state`。
 ### 15.5 Streamlit 實作注意事項
 
 - **程式改寫輸入元件的值**：例如把 AI 解析出的每週小時填進 `number_input`。要在按鈕的 `on_click` 回呼函式裡改寫該元件 `key` 對應的 `session_state`；元件畫出後才改會出錯。
+- **收合區塊要給固定 `key`**：裡面有輸入元件的 `st.expander` 一律給 `key`。不給時，操作裡面的元件、畫面重跑後，收合區塊可能被當成新的元件而自動收起（例如勾選「分工結果（純文字）」的選項）。
 - **輸入元件的初值**：有 `key` 的輸入元件不要同時傳 `value=`，改成畫出元件前檢查，`session_state` 沒有這個 key 時才從共用資料帶入初值。同時傳 `value=` 時，key 被清掉後瀏覽器仍會送回舊的輸入，載入試用範例後畫面會停在舊資料。
 - **可編輯表格**：`st.data_editor` 以 `session_state` 的資料為輸入，`key` 分頁 1 寫成 `"tasks_editor_" + str(tasks_version)`、分頁 3 寫成 `"assign_editor_" + str(tasks_version)`；回傳值與原資料不同時才呼叫 `update_tasks` 寫回。沒填完的列（名稱空白）不寫入，但不擋住其他列的修改。
 - **表格欄位設定**：負責人與類型用 `st.column_config.SelectboxColumn`；截止日用 `DateColumn`（限專題期間）；由 `ui/` 的檔案負責姓名與組員 id 的轉換：畫面顯示姓名，寫回 `tasks` 時存 id；狀態顯示「未開始／進行中／已完成」；工時用 `NumberColumn`（0.5–20，間隔 0.5，可留空），工時改得和原本不同時由程式把 `est_source` 改成 `"manual"`；新增的列由程式用 `next_task_id` 補上 id 與預設欄位。

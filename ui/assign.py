@@ -242,7 +242,8 @@ def _task_line(task):
 
 def _render_summary(tasks, members):
     """（內部用）分工結果（純文字）：勾選要包含的項目，一鍵複製或下載 .txt（spec 3.1、案例 40）。"""
-    with st.expander("分工結果（純文字，可貼到群組）"):
+    # 給固定 key：勾選選項重跑畫面時，收合區塊維持展開（不給時會被當成新的元件而收起）
+    with st.expander("分工結果（純文字，可貼到群組）", key="assign_summary_expander"):
         columns = st.columns(len(SUMMARY_OPTIONS))
         options = set()
         for index, option in enumerate(SUMMARY_OPTIONS):

@@ -646,7 +646,7 @@ def render_tasks_tab():
         st.session_state["tasks_chat_history"] = []
     if "tasks_pending_tasks" not in st.session_state:
         st.session_state["tasks_pending_tasks"] = None
-    with st.expander("請 AI 修改任務"):
+    with st.expander("請 AI 修改任務", key="tasks_chat_expander"):
         for item in st.session_state.get("tasks_chat_history", []):
             with st.chat_message(item.get("role", "assistant")):
                 st.write(item.get("content", ""))

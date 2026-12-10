@@ -132,7 +132,7 @@ def _render_member_card(member, effective, source):
     if hours is not None and hours > HOURS_WARNING:
         st.warning(f"每週超過 {HOURS_WARNING} 小時，確定嗎？")
 
-    with st.expander("進階：請假、一句話描述、不參與"):
+    with st.expander("進階：請假、一句話描述、不參與", key="availability_advanced_" + member["id"]):
         _render_leave(member)
         st.divider()
         _render_ai_parse(member)

@@ -203,7 +203,7 @@ def _show_pending_effects(changes, tasks, members, capacities, names, estimated_
 
 def _render_metrics_chat(project, members, tasks, capacities, names, estimated_note):
     st.session_state.setdefault("metrics_chat_history", [])
-    with st.expander("問 AI 對分工的意見"):
+    with st.expander("問 AI 對分工的意見", key="metrics_chat_expander"):
         history = st.session_state["metrics_chat_history"]
         for entry in history:
             with st.chat_message(entry["role"]):
