@@ -40,10 +40,12 @@
     {
       "id": "m4",
       "name": "組員丁",
-      "weekly_hours": null,
+      "weekly_hours": 6,
       "unavailable_dates": [],
       "active": true,
-      "skills": [],
+      "skills": [
+        "文書撰寫"
+      ],
       "joined": null
     }
   ]

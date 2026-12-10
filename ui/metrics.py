@@ -299,8 +299,12 @@ def render_metrics_section():
     for member in members:
         member_id = member["id"]
         capacity = capacities.get(member_id, 0)
+        unfilled = member_id in unfilled_ids
         chart_rows.append({
-            "組員": member["name"] if capacity > 0 else f"{member['name']}\n未參與",
+            "組員": (f"{member['name']}\n未參與" if capacity <= 0
+                     else f"{member['name']}\n時數未填" if unfilled else member["name"]),
+            # 沒填時數的人可用工時是估計值，不畫可用時間的紅線（spec 4.4）
+            "已填": not unfilled,
             "分配工時": assigned_hours.get(member_id, 0),
             "可用工時": capacity,
             "可用標籤": (
@@ -329,14 +333,16 @@ def render_metrics_section():
             ),
             tooltip=["組員:N", "分配工時:Q", "可用工時:Q"],
         )
-        capacity_marks = alt.Chart(chart_data).mark_tick(
+        # 紅線與標籤只畫有填時數的人
+        mark_data = chart_data[chart_data["已填"]]
+        capacity_marks = alt.Chart(mark_data).mark_tick(
             color="#a83232", thickness=3, size=20
         ).encode(
             x=alt.X("組員:N", sort=None),
             y=alt.Y("可用工時:Q", scale=y_scale),
             tooltip=["組員:N", "可用工時:Q"],
         )
-        capacity_labels = alt.Chart(chart_data).mark_text(
+        capacity_labels = alt.Chart(mark_data).mark_text(
             align="left", dx=5, dy=-6, color="#8c2d2d", size=10
         ).encode(
             x=alt.X("組員:N", sort=None),
@@ -366,14 +372,15 @@ def render_metrics_section():
             member_hours = assigned_hours.get(member_id, 0)
             load_text = format_load_formula(member_hours, capacity)
             if member_id in unfilled_ids:
-                load_text += "（時數未填，僅供參考）"
+                # 可用工時是估計值，負載率與時間佔比沒有意義（spec 4.4）
+                load_text = f"分到 {_format_hours(member_hours)} 小時（時數未填，不計負載率）"
             time_text = f"{time_shares.get(member_id, 0) * 100:.0f}%"
             member_hours_text = f"{_format_hours(member_hours)} 小時"
         work_text = f"{work_shares.get(member_id, 0) * 100:.0f}%"
-        st.write(
-            f"**{member_name}**：{load_text}；"
-            f"工作量佔比 {work_text} ／時間佔比 {time_text}"
-        )
+        share_text = f"工作量佔比 {work_text}"
+        if member_id not in unfilled_ids:
+            share_text += f" ／時間佔比 {time_text}"
+        st.write(f"**{member_name}**：{load_text}；{share_text}")
 
         if capacity > 0 and assigned_task_count == 0:
             st.info(f"{member_name}目前沒有分到任務")

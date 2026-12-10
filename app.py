@@ -460,7 +460,8 @@ def _load_demo(days_ago, with_tasks=True):
     """（內部用，按鈕回呼）載入 data/demo/ 的範例，日期平移成起始日為 days_ago 天前。
     days_ago 為 0 時是「剛開始分工」：範例裡已完成的任務改回未開始、未指派。
     days_ago 為 7 時是「專題進行中（第 2 週）」：先用貪心法分配好，並把一個任務設為進行中。
-    with_tasks 為 False 時是「只有專題說明與組員」：不載入任務，組員只留名字，從 AI 拆任務開始體驗。
+    with_tasks 為 False 時是「只有專題說明與組員」：不載入任務，組員的時數與擅長照範例填好，
+    但最後一位組員的每週時數留空（模擬還沒填的人），從 AI 拆任務開始體驗。
     輸入：days_ago int、with_tasks bool
     輸出：無
     """
@@ -493,7 +494,8 @@ def _load_demo(days_ago, with_tasks=True):
                  if task["status"] == "done" else task for task in tasks]
     if not with_tasks:
         tasks = []
-        members = [{**member, "weekly_hours": None, "unavailable_dates": [], "skills": []} for member in members]
+        # 模擬有人還沒填時間：最後一位的每週時數留空，擅長項目保留（以估計值計算，spec 4.2）
+        members[-1]["weekly_hours"] = None
 
     if days_ago > 0:
         hours = effective_hours(members, tasks, project["start"], project["deadline"])
