@@ -5,7 +5,7 @@ from datetime import date, timedelta
 import streamlit as st
 
 from ai.availability import parse_availability_with_ai
-from logic.capacity import effective_hours
+from logic.capacity import blank_weekly_hours, effective_hours
 from logic.task_ops import CATEGORIES
 from ui.state import render_undo_buttons, update_tasks
 
@@ -30,16 +30,24 @@ def render_availability_tab():
     # 「返回上一步」「取消返回」放在卡片右上方（spec 3.1）
     render_undo_buttons("availability")
 
-    hours_by_id = effective_hours(members)
-    nobody_filled = all(
-        member.get("weekly_hours") is None for member in members if member.get("active", True)
-    )
+    project = st.session_state["project"]
+    tasks = st.session_state["tasks"]
+    hours_by_id = effective_hours(members, tasks, project["start"], project["deadline"])
+    # 留空的人的估算來源（spec 4.2）：預設值、有填者的平均，或分擔其他人做不完的工時
+    blank_hours = blank_weekly_hours(members, tasks, project["start"], project["deadline"])
+    filled = [m["weekly_hours"] for m in members if m.get("active", True) and m.get("weekly_hours") is not None]
+    if blank_hours is None:
+        source = "預設值"
+    elif filled and blank_hours == sum(filled) / len(filled):
+        source = "有填者的平均"
+    else:
+        source = "分擔其他人做不完的工時"
     # 每兩人一列：同一列的卡片頂端對齊，畫面順序也和組員名單一致
     for row_start in range(0, len(members), 2):
         columns = st.columns(2)
         for column, member in zip(columns, members[row_start : row_start + 2]):
             with column.container(border=True):
-                _render_member_card(member, hours_by_id.get(member["id"], 0), nobody_filled)
+                _render_member_card(member, hours_by_id.get(member["id"], 0), source)
 
 
 # ---------- 以下是本檔內部用的小函式 ----------
@@ -81,9 +89,9 @@ def _render_overview():
         st.info(text)
 
 
-def _render_member_card(member, effective, nobody_filled):
+def _render_member_card(member, effective, source):
     """（內部用）一位組員的卡片：每週小時、擅長項目、可用工時，進階區有請假、AI 解析與不參與。
-    輸入：member 組員 dict；effective 有效每週時數 float；nobody_filled 是否全組都沒填 bool
+    輸入：member 組員 dict；effective 有效每週時數 float；source 留空時的估算來源 str
     輸出：無
     """
     member_id = member["id"]
@@ -116,7 +124,6 @@ def _render_member_card(member, effective, nobody_filled):
 
     capacity = st.session_state["capacities"].get(member_id, 0)
     if hours is None:
-        source = "預設值" if nobody_filled else "其他人的平均"
         st.caption(f"以 {round(effective, 1):g} 小時估算（{source}）・期間可用約 {capacity:.1f} 小時")
     else:
         st.caption(f"專題期間可用約 {capacity:.1f} 小時")

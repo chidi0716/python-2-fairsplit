@@ -166,7 +166,7 @@ def build_chat_context(project, members, tasks, capacities, today):
     輸出：多行 str，包含專題、組員、任務表（含任務 id）與每人的可用工時和負載率
     """
     name_by_id = {member["id"]: member["name"] for member in members}
-    hours_by_id = effective_hours(members)
+    hours_by_id = effective_hours(members, tasks, project["start"], project["deadline"])
 
     lines = ["【專題】"]
     lines.append(f"名稱：{project.get('name') or '（未命名）'}")

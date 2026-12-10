@@ -496,7 +496,7 @@ def _load_demo(days_ago, with_tasks=True):
         members = [{**member, "weekly_hours": None, "unavailable_dates": [], "skills": []} for member in members]
 
     if days_ago > 0:
-        hours = effective_hours(members)
+        hours = effective_hours(members, tasks, project["start"], project["deadline"])
         capacities = {
             member["id"]: calc_capacity({**member, "weekly_hours": hours[member["id"]]},
                                         project["start"], project["deadline"])
@@ -540,11 +540,11 @@ def _render_progress_line():
         step_time = ("warn", "還沒有參與的組員")
     elif len(filled) == len(active_members):
         step_time = ("done", f"{len(filled)}/{len(active_members)} 人已填")
-    elif not filled:
-        # 沒有人填時沒有平均可用，每人先用預設值（spec 4.2）
+    elif not filled and not any(task.get("est_hours") is not None for task in tasks):
+        # 沒有人填、也還沒有有工時的任務時，每人先用預設值（spec 4.2）
         step_time = ("warn", f"0/{len(active_members)} 人已填，先以每人每週 {DEFAULT_WEEKLY_HOURS} 小時估算")
     else:
-        step_time = ("warn", f"{len(filled)}/{len(active_members)} 人已填，沒填的以平均估算")
+        step_time = ("warn", f"{len(filled)}/{len(active_members)} 人已填，沒填的以估計值計算")
     # 只看還沒完成、有工時的任務：已完成的任務有負責人，不代表其他任務都分好了
     assignable = [task for task in tasks if task.get("status") != "done" and task.get("est_hours") is not None]
     unassigned = [task for task in assignable if not task.get("assignee")]

@@ -70,32 +70,42 @@ def case_7():
 
 
 def case_24_effective_hours():
-    """案例 24：依 active 與填寫狀況推算有效每週時數。"""
+    """案例 24：留空的人取「分擔其他人做不完的工時」與「有填者的平均」較大的值。"""
+    start, deadline = "2026-11-30", "2026-12-20"
     members_a = [
         {"id": "m1", "weekly_hours": 8, "active": True},
         {"id": "m2", "weekly_hours": 4, "active": True},
         {"id": "m3", "weekly_hours": None, "active": True},
     ]
-    members_b = [
+    members_c = [
         {"id": "m1", "weekly_hours": 6, "active": True},
         {"id": "m2", "weekly_hours": None, "active": True},
         {"id": "m3", "weekly_hours": 4, "active": False},
     ]
-    members_c = [
+    members_blank = [
         {"id": "m1", "weekly_hours": None, "active": True},
         {"id": "m2", "weekly_hours": None, "active": True},
     ]
     check(
-        "案例 24 有填時數者的平均補給未填的 active 組員",
-        effective_hours(members_a) == {"m1": 8, "m2": 4, "m3": 6},
+        "案例 24 (a) 其他人時間不夠：(60 − 36) ÷ 21 × 7 = 8 > 平均 6",
+        effective_hours(members_a, [{"est_hours": 30}, {"est_hours": 30}, {"est_hours": None}], start, deadline)
+        == {"m1": 8, "m2": 4, "m3": 8},
     )
     check(
-        "案例 24 inactive 組員為 0，平均只計 active 組員",
-        effective_hours(members_b) == {"m1": 6, "m2": 6, "m3": 0},
+        "案例 24 (b) 其他人時間已經夠：取有填者的平均 6",
+        effective_hours(members_a, [{"est_hours": 30}], start, deadline) == {"m1": 8, "m2": 4, "m3": 6},
     )
     check(
-        "案例 24 全部未填時使用預設每週 6 小時",
-        effective_hours(members_c) == {"m1": 6, "m2": 6},
+        "案例 24 (c) inactive 組員為 0 且不計入：(39 − 18) ÷ 21 × 7 = 7",
+        effective_hours(members_c, [{"est_hours": 39}], start, deadline) == {"m1": 6, "m2": 7, "m3": 0},
+    )
+    check(
+        "案例 24 (d) 都沒填：42 ÷ 2 ÷ 21 × 7 = 7",
+        effective_hours(members_blank, [{"est_hours": 42}], start, deadline) == {"m1": 7, "m2": 7},
+    )
+    check(
+        "案例 24 (e) 都沒填、只有待估任務：預設每週 6 小時",
+        effective_hours(members_blank, [{"est_hours": None}], start, deadline) == {"m1": 6, "m2": 6},
     )
 
 

@@ -51,20 +51,36 @@ def calc_capacity(member, start, deadline):
     return weekly_hours / 7 * available_days
 
 
-def effective_hours(members):
+def blank_weekly_hours(members, tasks, start, deadline):
+    """算出沒填時數的組員每週以幾小時估算（spec 4.2）：取下面兩者較大的值
+    1. 分擔其他人做不完的工時：（有工時任務的總工時 − 已填者的可用工時）÷ 沒填的人數 ÷ 專題天數 × 7，最小 0
+    2. 已填者每週時數的平均
+    輸入：members 組員 list[dict]；tasks 任務 list[dict]；start、deadline 日期 str
+    輸出：float；還沒有任何有工時的任務、也沒有人填時為 None（改用預設值）
+    """
+    active = [member for member in members if member.get("active", True)]
+    filled = [member for member in active if member.get("weekly_hours") is not None]
+    blank_count = len(active) - len(filled)
+    task_hours = sum(task["est_hours"] for task in tasks if task.get("est_hours") is not None)
+    days = (date.fromisoformat(deadline) - date.fromisoformat(start)).days + 1
+
+    candidates = []
+    if task_hours > 0 and blank_count > 0 and days > 0:
+        filled_capacity = sum(calc_capacity(member, start, deadline) for member in filled)
+        candidates.append(max(0, task_hours - filled_capacity) / blank_count / days * 7)
+    if filled:
+        candidates.append(sum(member["weekly_hours"] for member in filled) / len(filled))
+    return max(candidates) if candidates else None
+
+
+def effective_hours(members, tasks, start, deadline):
     """算出每位組員的有效每週時數（spec 4.2）。
-    輸入：members 組員 list[dict]
+    輸入：members 組員 list[dict]；tasks 任務 list[dict]；start、deadline 日期 str
     輸出：dict（組員 id → 有效每週時數）
     """
-    filled_active_hours = [
-        member["weekly_hours"]
-        for member in members
-        if member.get("active", True) and member.get("weekly_hours") is not None
-    ]
-
-    if filled_active_hours:
-        default_hours = sum(filled_active_hours) / len(filled_active_hours)
-    else:
+    # 留空的人分擔已填者做不完的工時，至少是已填者的平均；兩者都沒有時用預設值
+    default_hours = blank_weekly_hours(members, tasks, start, deadline)
+    if default_hours is None:
         default_hours = DEFAULT_WEEKLY_HOURS
 
     effective = {}

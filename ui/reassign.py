@@ -33,8 +33,8 @@ def render_reassign_section():
         if st.session_state.pop("reassign_adopted", False):
             st.success("已採用重排建議")
 
-        # 補好有效時數（沒填的人用平均），R_i 用今天到截止日，C_i 用整段期間（spec 4.7）
-        hours = effective_hours(members)
+        # 補好有效時數（沒填的人用估計值，spec 4.2），R_i 用今天到截止日，C_i 用整段期間（spec 4.7）
+        hours = effective_hours(members, tasks, project["start"], project["deadline"])
         filled_members = [{**member, "weekly_hours": hours[member["id"]]} for member in members]
         remaining = {
             member["id"]: calc_capacity(member, today, project["deadline"]) for member in filled_members

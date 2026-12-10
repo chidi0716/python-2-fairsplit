@@ -384,7 +384,11 @@ def case_prompts():
     # 拆任務：方便分配與協作、同一份成果的步驟不拆碎、全員一起做的事只列一個
     split_prompt = build_task_prompt("期末報告", "2026-12-31", 3, 3, {}, [], "", "replace")
     check("拆任務提示詞包含拆的原則",
-          "同一份成果的前後步驟" in split_prompt and "全員參與" in split_prompt and "不要為了湊數拆細" in split_prompt)
+          "同一份成果的前後步驟" in split_prompt and '"all_members": true' in split_prompt and "不要為了湊數拆細" in split_prompt)
+    flagged, _ = normalize_task({"title": "上台報告", "est_hours": 1, "all_members": True})
+    plain, _ = normalize_task({"title": "寫報告", "est_hours": 3, "all_members": False})
+    check("AI 標 all_members 的任務保留標記，其他任務不加這個欄位",
+          flagged.get("all_members") is True and "all_members" not in plain)
 
     # 拆任務帶專題期間（起始日到截止日的天數），工時規則提醒期間長短只是參考
     period_prompt = build_task_prompt("期末報告", "2026-12-14", 2, 1, {}, [], "", "replace", "2026-12-07")

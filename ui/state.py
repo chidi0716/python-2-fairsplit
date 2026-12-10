@@ -162,8 +162,8 @@ def refresh_capacities():
     """
     project = st.session_state["project"]
     members = st.session_state["members"]
-    # 先補好有效每週時數（沒填的人用大家的平均），再算整段期間的可用工時（spec 4.2）
-    hours = effective_hours(members)
+    # 先補好有效每週時數（沒填的人用估計值），再算整段期間的可用工時（spec 4.2）
+    hours = effective_hours(members, st.session_state["tasks"], project["start"], project["deadline"])
     capacities = {}
     for member in members:
         filled = dict(member)

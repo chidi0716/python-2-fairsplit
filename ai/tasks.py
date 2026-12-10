@@ -86,8 +86,8 @@ def build_task_prompt(
                 "份量大到一個人來不及完成，或可以分給不同人同時進行時才拆開，"
                 "並依可以平行進行的部分拆（例如書面報告依章節、程式依功能）。",
                 "- 任務的數量與大小依專題的規模、要求與人數決定，不要為了湊數拆細，也不要把應該分開的工作塞在同一個任務。",
-                "- 每個人都要一起做的事（例如全員上台、全員排練）只列一個任務，工時填一個人要花的時間；"
-                "組長之後可以用「全員參與」複製給每個人。",
+                "- 每個人都要一起做的事（例如全員上台、全員排練）只列一個任務，工時填一個人要花的時間，"
+                "名稱不必寫「全員」，並加上 \"all_members\": true；程式會自動複製給每個人。",
             ]
         )
     prompt_lines.extend(
@@ -97,7 +97,8 @@ def build_task_prompt(
             "- 類型：從「" + "、".join(CATEGORIES) + "」選最接近的一個。",
             "",
             "只回傳 JSON，不要任何說明文字，格式如下：",
-            '{"tasks": [{"title": "任務名稱，30 字以內", "est_hours": 3, "category": "資料蒐集"}]}',
+            '{"tasks": [{"title": "任務名稱，30 字以內", "est_hours": 3, "category": "資料蒐集"},'
+            ' {"title": "上台報告", "est_hours": 1, "category": "上台報告", "all_members": true}]}',
             "",
             "專題描述：",
             description,
@@ -144,11 +145,15 @@ def normalize_task(task):
     if normalized_hours is None:
         return None, "估計工時不合法"
     category = task.get("category")
-    return {
+    normalized = {
         "title": title.strip()[:30],
         "est_hours": normalized_hours,
         "category": category if category in CATEGORIES else None,
-    }, ""
+    }
+    # 每個人都要做的任務：AI 標 all_members，畫面套用時自動「全員參與」（spec 5.4）
+    if task.get("all_members") is True or str(task.get("all_members")).lower() == "true":
+        normalized["all_members"] = True
+    return normalized, ""
 
 
 def _error_message(error_kind, action="手動輸入"):

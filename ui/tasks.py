@@ -191,6 +191,11 @@ def _merge_generated_tasks(existing, generated, mode):
         additions = [dict(task) for task in existing] + [
             task for task in additions if task.get("id") not in existing_by_id
         ]
+    # AI 標成每個人都要做的任務，直接複製給每位參與的組員並固定（spec 4.6、5.4）
+    all_ids = [task["id"] for task in additions if task.pop("all_members", False)]
+    active_ids = [m["id"] for m in st.session_state.get("members", []) if m.get("active", True)]
+    for task_id in all_ids:
+        additions = copy_task_for_all(additions, task_id, active_ids)
     return additions
 
 
