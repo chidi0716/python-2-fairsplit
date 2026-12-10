@@ -158,10 +158,10 @@ def case_40():
     """案例 40：純文字摘要的預設內容與各勾選項目。"""
     project = {"name": "期末報告", "start": "2026-11-30", "deadline": "2026-12-18"}
     members = [
-        {"id": "m1", "name": "小明", "active": True},
-        {"id": "m2", "name": "小華", "active": True},
-        {"id": "m3", "name": "小美", "active": True},
-        {"id": "m4", "name": "阿杰", "active": False},
+        {"id": "m1", "name": "小明", "active": True, "weekly_hours": 6},
+        {"id": "m2", "name": "小華", "active": True, "weekly_hours": 6},
+        {"id": "m3", "name": "小美", "active": True, "weekly_hours": None},
+        {"id": "m4", "name": "阿杰", "active": False, "weekly_hours": None},
     ]
     tasks = [
         {"id": "T1", "title": "寫報告", "est_hours": 3, "due_date": "2026-12-10", "assignee": "m1", "status": "done"},
@@ -180,6 +180,8 @@ def case_40():
     text = format_summary(project, members, tasks, capacities, {"每人合計工時", "可用時數與負載率"})
     check("案例 40 純文字摘要：勾選每人合計工時、可用時數與負載率",
           "小明：寫報告、做簡報　共 5 小時　可用 24 小時，負載率 0.21" in text)
+    check("案例 40 純文字摘要：沒填時數的人不寫負載率，標「時數未填」",
+          "小美：（目前沒有任務）　共 0 小時　時數未填（以約 24 小時估算）" in text)
 
     order_tasks = [dict(tasks[1], due_date="2026-12-12"), tasks[0]]
     check("案例 40 純文字摘要：依截止日排序",

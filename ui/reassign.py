@@ -96,7 +96,8 @@ def _render_member_table(tasks, members, remaining):
             "組員": member["name"],
             "剩下的任務": f"{left:g} 小時",
             "剩下的時間": f"{time_left:.1f} 小時",
-            "夠不夠": "做不完" if left > time_left else "夠",
+            # 沒填時數的人剩下的時間是估計值（spec 4.4）
+            "夠不夠": ("做不完" if left > time_left else "夠") + ("（時數未填）" if member.get("weekly_hours") is None else ""),
         }
         # 總負擔由 C 的 calc_total_burden 計算；還沒有結果時不顯示這一欄
         if burden:

@@ -133,7 +133,10 @@ def format_summary(project, members, tasks, capacities, options):
             line += f"　共 {_format_hours(total)} 小時"
         if "可用時數與負載率" in options:
             capacity = capacities.get(member_id, 0)
-            if capacity > 0:
+            if capacity > 0 and member.get("weekly_hours") is None:
+                # 沒填時數的人可用時間是估計值，不寫負載率（spec 4.4）
+                line += f"　時數未填（以約 {_format_hours(round(capacity, 1))} 小時估算）"
+            elif capacity > 0:
                 line += f"　可用 {_format_hours(round(capacity, 1))} 小時，負載率 {total / capacity:.2f}"
             else:
                 line += "　沒有可用時間"

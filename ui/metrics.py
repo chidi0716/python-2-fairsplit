@@ -82,6 +82,31 @@ def _format_hours(hours):
     return f"{hours:.1f}".rstrip("0").rstrip(".")
 
 
+def _unfilled_ids(members):
+    """（內部用）參與中但沒填每週時數的組員 id：可用時間是估計值，不判斷是否超過（spec 4.4）。"""
+    return {
+        member["id"] for member in members
+        if member.get("active", True) and member.get("weekly_hours") is None
+    }
+
+
+def _filled_overload(rates, members):
+    """（內部用）超過可用時間的組員，只算有填每週時數的人（spec 4.4）。"""
+    unfilled = _unfilled_ids(members)
+    return [member_id for member_id in find_overload(rates) if member_id not in unfilled]
+
+
+def _summary_text(hours, capacities, overload, names, members, estimated_note):
+    """（內部用）白話總結；全組都沒填時數時不判斷做不做得完，請大家先填時間（spec 4.4）。"""
+    active = [member for member in members if member.get("active", True)]
+    if hours and active and len(_unfilled_ids(members)) == len(active):
+        low, high = min(hours.values()), max(hours.values())
+        spread = _format_hours(low) if low == high else f"{_format_hours(low)}–{_format_hours(high)}"
+        return (f"每人分到約 {spread} 小時；大家還沒填可用時間，"
+                "到「可用時間」分頁填寫後才能判斷做不做得完")
+    return summarize_fairness(hours, capacities, overload, names) + estimated_note
+
+
 def _estimated_hours_note(members):
     if any(
         member.get("active", True) and member.get("weekly_hours") is None
@@ -108,8 +133,8 @@ def _show_pending_effects(changes, tasks, members, capacities, names, estimated_
     proposed_rates = calc_load_rates(proposed_tasks, capacities)
     current_hours = calc_assigned_hours(tasks, capacities)
     proposed_hours = calc_assigned_hours(proposed_tasks, capacities)
-    current_overload = find_overload(current_rates)
-    proposed_overload = find_overload(proposed_rates)
+    current_overload = _filled_overload(current_rates, members)
+    proposed_overload = _filled_overload(proposed_rates, members)
 
     st.markdown("**套用後的效果**")
     task_by_id = {task.get("id"): task for task in tasks}
@@ -123,13 +148,11 @@ def _show_pending_effects(changes, tasks, members, capacities, names, estimated_
 
     st.write(
         "套用前："
-        + summarize_fairness(current_hours, capacities, current_overload, names)
-        + estimated_note
+        + _summary_text(current_hours, capacities, current_overload, names, members, estimated_note)
     )
     st.write(
         "套用後："
-        + summarize_fairness(proposed_hours, capacities, proposed_overload, names)
-        + estimated_note
+        + _summary_text(proposed_hours, capacities, proposed_overload, names, members, estimated_note)
     )
 
     for member in members:
@@ -258,14 +281,15 @@ def render_metrics_section():
     ]
     work_shares = calc_work_share(participating_tasks)
     time_shares = calc_time_share(capacities)
-    overloaded_member_ids = find_overload(rates)
+    # 沒填時數的人可用時間是估計值，不判斷是否超過（spec 4.4）
+    overloaded_member_ids = _filled_overload(rates, members)
+    unfilled_ids = _unfilled_ids(members)
     names = {member["id"]: member["name"] for member in members}
     estimated_note = _estimated_hours_note(members)
 
-    summary = summarize_fairness(
-        assigned_hours, capacities, overloaded_member_ids, names
-    )
-    st.write(summary + estimated_note)
+    st.write(_summary_text(
+        assigned_hours, capacities, overloaded_member_ids, names, members, estimated_note
+    ))
     st.caption(
         "每人的總工時盡量接近；負載率＝分到的工時 ÷ 有空的工時，"
         "超過 1 代表做不完"
@@ -341,6 +365,8 @@ def render_metrics_section():
         else:
             member_hours = assigned_hours.get(member_id, 0)
             load_text = format_load_formula(member_hours, capacity)
+            if member_id in unfilled_ids:
+                load_text += "（時數未填，僅供參考）"
             time_text = f"{time_shares.get(member_id, 0) * 100:.0f}%"
             member_hours_text = f"{_format_hours(member_hours)} 小時"
         work_text = f"{work_shares.get(member_id, 0) * 100:.0f}%"
@@ -365,7 +391,10 @@ def render_metrics_section():
         task["est_hours"] for task in tasks if task.get("est_hours") is not None
     )
     total_capacity = sum(capacities.values())
-    if total_task_hours > total_capacity:
+    # 全組都沒填時數時，可用時間全是估計值，不提示還差多少
+    if total_task_hours > total_capacity and len(unfilled_ids) < sum(
+        1 for member in members if member.get("active", True)
+    ):
         shortfall = total_task_hours - total_capacity
         st.info(
             f"還差 {_format_hours(shortfall)} 小時：延後截止日、刪減任務或請大家增加時間"

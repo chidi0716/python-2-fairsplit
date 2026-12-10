@@ -100,7 +100,7 @@ def case_24_effective_hours():
         effective_hours(members_c, [{"est_hours": 39}], start, deadline) == {"m1": 6, "m2": 7, "m3": 0},
     )
     check(
-        "案例 24 (d) 都沒填：42 ÷ 2 ÷ 21 × 7 = 7",
+        "案例 24 (d) 都沒填：用全組人均需要時數 42 ÷ 2 ÷ 21 × 7 = 7",
         effective_hours(members_blank, [{"est_hours": 42}], start, deadline) == {"m1": 7, "m2": 7},
     )
     check(

@@ -38,7 +38,9 @@ def render_availability_tab():
     filled = [m["weekly_hours"] for m in members if m.get("active", True) and m.get("weekly_hours") is not None]
     if blank_hours is None:
         source = "預設值"
-    elif filled and blank_hours == sum(filled) / len(filled):
+    elif not filled:
+        source = "全組人均需要的時數"
+    elif blank_hours == sum(filled) / len(filled):
         source = "有填者的平均"
     else:
         source = "分擔其他人做不完的工時"

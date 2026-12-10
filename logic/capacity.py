@@ -55,8 +55,9 @@ def blank_weekly_hours(members, tasks, start, deadline):
     """算出沒填時數的組員每週以幾小時估算（spec 4.2）：取下面兩者較大的值
     1. 分擔其他人做不完的工時：（有工時任務的總工時 − 已填者的可用工時）÷ 沒填的人數 ÷ 專題天數 × 7，最小 0
     2. 已填者每週時數的平均
+    沒有人填時，第 1 項就是全組人均需要的時數。
     輸入：members 組員 list[dict]；tasks 任務 list[dict]；start、deadline 日期 str
-    輸出：float；還沒有任何有工時的任務、也沒有人填時為 None（改用預設值）
+    輸出：float；沒有人填、也還沒有任何有工時的任務時為 None（改用預設值）
     """
     active = [member for member in members if member.get("active", True)]
     filled = [member for member in active if member.get("weekly_hours") is not None]
