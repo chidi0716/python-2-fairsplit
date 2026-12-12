@@ -159,3 +159,24 @@ def copy_task_for_all(tasks, task_id, member_ids):
         copied_tasks.append(new_task)
 
     return copied_tasks
+
+
+def is_all_member_copy(task):
+    """是不是「全員參與」複製出來的任務：有 group 且名稱以「（全員）」結尾（spec 4.6）。輸出 bool。"""
+    return bool(task.get("group")) and str(task.get("title", "")).endswith("（全員）")
+
+
+def add_all_member_copies(tasks, member_id):
+    """新加入或恢復參與的組員補上每個未完成「全員參與」群組的一份，指派給他並固定（spec 4.6）。
+    輸入：tasks 任務 list[dict]；member_id 組員 id str
+    輸出：新的 list[dict]；已經有一份或整組都已完成的不補
+    """
+    new_tasks = [dict(task) for task in tasks]
+    groups = {}
+    for task in filter(is_all_member_copy, tasks):
+        groups.setdefault(task["group"], []).append(task)
+    for copies in groups.values():
+        if all(t.get("assignee") != member_id for t in copies) and any(t.get("status") != "done" for t in copies):
+            new_tasks.append({**copies[0], "id": next_task_id(new_tasks), "assignee": member_id,
+                              "locked": True, "status": "todo", "actual_hours": None})
+    return new_tasks

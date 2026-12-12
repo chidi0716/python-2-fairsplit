@@ -9,7 +9,7 @@ from ai.tasks import explain_reassign_with_ai
 from logic.capacity import calc_capacity, effective_hours
 from logic.export import format_week, is_in_progress
 from logic.fairness import (
-    calc_load_rates, calc_total_burden, estimate_bias, find_overload, gini, max_min_ratio, std_dev,
+    calc_assigned_hours, calc_load_rates, calc_total_burden, estimate_bias, find_overload, gini, max_min_ratio, std_dev,
 )
 from logic.planner import reassign_unfinished
 from ui.state import update_tasks
@@ -27,14 +27,17 @@ def render_reassign_section():
     if not members or not is_in_progress(project, tasks, today):
         return
 
-    with st.container(border=True):
-        st.subheader(f"追進度：{format_week(project['start'], project['deadline'], today)}")
-        st.caption("在下方指派表更新狀態與實際工時，這裡會跟著改變。")
+    # 可以收合：第 2 週回來想直接看指派表或公平指標時，不必往下捲過整段追進度（spec 3.1）
+    week = format_week(project["start"], project["deadline"], today)
+    with st.expander(f"**追進度：{week}**", expanded=True, key="reassign_expander"):
+        st.caption("在下方指派表更新狀態與實際工時，這裡會跟著改變。"
+                   "要直接看指派表或公平指標，可以收起這一段，或用這兩個連結："
+                   "[指派表](#assign-anchor)｜[公平指標](#metrics-anchor)")
         if st.session_state.pop("reassign_adopted", False):
             st.success("已採用重排建議")
 
-        # 補好有效時數（沒填的人用平均），R_i 用今天到截止日，C_i 用整段期間（spec 4.7）
-        hours = effective_hours(members)
+        # 補好有效時數（沒填的人用估計值，spec 4.2），R_i 用今天到截止日，C_i 用整段期間（spec 4.7）
+        hours = effective_hours(members, tasks, project["start"], project["deadline"])
         filled_members = [{**member, "weekly_hours": hours[member["id"]]} for member in members]
         remaining = {
             member["id"]: calc_capacity(member, today, project["deadline"]) for member in filled_members
@@ -43,7 +46,14 @@ def render_reassign_section():
         _render_member_table(tasks, members, remaining)
         _render_bias_warning(tasks, members, remaining)
 
-        suggestion = reassign_unfinished(tasks, filled_members, project["start"], today, project["deadline"])
+        # 過去常低估的人，接手時以「剩下的時間 ÷ 低估比例」計算，免得重排把工作移給最可能做不完的人（spec 4.7）
+        bias = estimate_bias(tasks)
+        planning_members = [
+            {**member, "weekly_hours": member["weekly_hours"] / bias[member["id"]]}
+            if bias.get(member["id"], 1) > 1 else member
+            for member in filled_members
+        ]
+        suggestion = reassign_unfinished(tasks, planning_members, project["start"], today, project["deadline"])
         if suggestion:
             _render_suggestion(tasks, members, remaining, suggestion)
         else:
@@ -68,11 +78,16 @@ def _render_behind_check(tasks, remaining):
         if task.get("status") != "done" and task.get("est_hours") is not None
     )
     capacity = sum(remaining.values())
+    work = _remaining_work(tasks)
+    someone_short = any(hours > remaining.get(member_id, 0) for member_id, hours in work.items())
     if left > capacity:
         st.warning(
             f"進度落後：剩下的任務共 {left:g} 小時，大家剩下的時間約 {capacity:.1f} 小時，"
-            f"還差 {left - capacity:.1f} 小時：延後截止日、刪減任務或請大家增加時間。"
+            f"剩下的時間還差 {left - capacity:.1f} 小時：延後截止日、刪減任務或請大家增加時間。"
         )
+    elif someone_short:
+        # 全組時間夠、但有人做不完：不寫「進度正常」，免得和下面的「做不完」互相矛盾
+        st.warning(f"全組時間夠，但有人需要調整：剩下的任務共 {left:g} 小時，大家剩下的時間約 {capacity:.1f} 小時。")
     else:
         st.info(f"進度正常：剩下的任務共 {left:g} 小時，大家剩下的時間約 {capacity:.1f} 小時。")
 
@@ -96,7 +111,8 @@ def _render_member_table(tasks, members, remaining):
             "組員": member["name"],
             "剩下的任務": f"{left:g} 小時",
             "剩下的時間": f"{time_left:.1f} 小時",
-            "夠不夠": "做不完" if left > time_left else "夠",
+            # 沒填時數的人剩下的時間是估計值（spec 4.4）
+            "夠不夠": ("做不完" if left > time_left else "夠") + ("（時數未填）" if member.get("weekly_hours") is None else ""),
         }
         # 總負擔由 C 的 calc_total_burden 計算；還沒有結果時不顯示這一欄
         if burden:
@@ -151,6 +167,7 @@ def _render_suggestion(tasks, members, remaining, suggestion):
     st.dataframe(pd.DataFrame(rows), hide_index=True)
 
     before_work, after_work = _remaining_work(tasks), _remaining_work(after_tasks)
+    before_total, after_total = calc_assigned_hours(tasks, remaining), calc_assigned_hours(after_tasks, remaining)
     compare = []
     for member in members:
         member_id = member["id"]
@@ -160,6 +177,7 @@ def _render_suggestion(tasks, members, remaining, suggestion):
             "組員": member["name"],
             "剩下的任務（前 → 後）": f"{before_work.get(member_id, 0):g} → {after_work.get(member_id, 0):g} 小時",
             "剩下的時間": f"{remaining.get(member_id, 0):.1f} 小時",
+            "整個專題分到的工時（前 → 後）": f"{before_total.get(member_id, 0):g} → {after_total.get(member_id, 0):g} 小時",
         })
     st.dataframe(pd.DataFrame(compare), hide_index=True)
     # 只能移一部分時，說清楚採用後誰還是做不完、差多少，免得以為採用後就沒問題（spec 4.7）

@@ -10,6 +10,7 @@ from logic.capacity import DEFAULT_WEEKLY_HOURS, calc_capacity, effective_hours
 from logic.export import build_backup, format_week, is_in_progress, normalize_data, parse_backup
 from logic.members import next_member_id, parse_member_names, remove_member
 from logic.planner import assign_tasks
+from logic.task_ops import add_all_member_copies
 from logic.storage import load_json, save_json
 from ui.assign import render_assign_section
 from ui.availability import render_availability_tab
@@ -227,7 +228,7 @@ def _render_project_info():
     if "app_deadline" not in st.session_state:
         st.session_state["app_deadline"] = _parse_date(project["deadline"])
 
-    with st.sidebar.expander("修改專題名稱與期間"):
+    with st.sidebar.expander("修改專題名稱與期間", key="app_project_expander"):
         name = st.text_input("專題名稱", key="app_project_name")
         start = st.date_input("起始日", key="app_start")
         deadline = st.date_input("截止日", key="app_deadline")
@@ -281,7 +282,7 @@ def _render_member_list():
             has_done = any(t.get("assignee") == member_id and t.get("status") == "done" for t in tasks)
             effects = []
             if unfinished:
-                effects.append(f"他負責的 {len(unfinished)} 個未完成任務會改為未指派")
+                effects.append(f"他負責的 {len(unfinished)} 個未完成任務會改為未指派（全員參與的那份直接刪除）")
             if has_done:
                 effects.append("他有已完成的任務，會改為「不再參與」並保留完成紀錄")
                 label = "改為不再參與"
@@ -289,7 +290,10 @@ def _render_member_list():
                 effects.append("會從名單移除")
                 label = "刪除"
             st.caption("；".join(effects) + "。")
-            st.button(label, key="app_delete_" + member_id, on_click=_delete_member, args=(member_id,))
+            # 先勾「確定」才能按，避免誤刪（spec 3.1）
+            sure = st.checkbox("確定", key="app_delete_confirm_" + member_id)
+            st.button(label, key="app_delete_" + member_id, disabled=not sure,
+                      on_click=_delete_member, args=(member_id,))
 
     # 用 form 讓「新增」後自動清空輸入框
     project = st.session_state["project"]
@@ -332,6 +336,12 @@ def _add_members(text, joined):
             "joined": joined_text,
         })
     st.session_state["members"] = new_members
+    # 新組員也要有每個「全員參與」任務的一份（spec 4.6）
+    tasks = st.session_state["tasks"]
+    for member in new_members[len(members):]:
+        tasks = add_all_member_copies(tasks, member["id"])
+    if tasks != st.session_state["tasks"]:
+        update_tasks(tasks)
     set_history_label("新增組員")
     st.toast("已新增：" + "、".join(names))
     st.rerun()
@@ -380,6 +390,10 @@ def _set_member_active(member_id, active):
         {**member, "active": active} if member["id"] == member_id else member
         for member in st.session_state["members"]
     ]
+    if active:
+        restored = add_all_member_copies(st.session_state["tasks"], member_id)
+        if restored != st.session_state["tasks"]:
+            update_tasks(restored)
     set_history_label("恢復參與")
 
 
@@ -393,7 +407,7 @@ def _render_data_tools():
     )
     backup_name = f"FairSplit備份_{date.today().isoformat()}.json"
 
-    with st.sidebar.expander("資料備份"):
+    with st.sidebar.expander("資料備份", key="app_backup_expander"):
         st.download_button("下載備份", data=backup_text, file_name=backup_name,
                            mime="application/json", width="stretch")
         st.file_uploader("還原備份（會覆蓋目前的資料）", type=["json"], key="app_restore_file")
@@ -403,13 +417,13 @@ def _render_data_tools():
         if error:
             st.error(error)
 
-    with st.sidebar.expander("新專題"):
+    with st.sidebar.expander("新專題", key="app_new_expander"):
         st.caption("會清空專題、組員與任務。")
         st.download_button("先下載備份", data=backup_text, file_name=backup_name,
                            mime="application/json", key="app_new_backup", width="stretch")
         st.button("確定清空，開始新專題", on_click=_new_project, width="stretch")
 
-    with st.sidebar.expander("試用範例"):
+    with st.sidebar.expander("試用範例", key="app_demo_expander"):
         st.caption("會覆蓋目前的資料。")
         st.button("載入範例：只有專題說明與組員", key="app_demo_blank", on_click=_load_demo, args=(0, False),
                   width="stretch")
@@ -460,7 +474,8 @@ def _load_demo(days_ago, with_tasks=True):
     """（內部用，按鈕回呼）載入 data/demo/ 的範例，日期平移成起始日為 days_ago 天前。
     days_ago 為 0 時是「剛開始分工」：範例裡已完成的任務改回未開始、未指派。
     days_ago 為 7 時是「專題進行中（第 2 週）」：先用貪心法分配好，並把一個任務設為進行中。
-    with_tasks 為 False 時是「只有專題說明與組員」：不載入任務，組員只留名字，從 AI 拆任務開始體驗。
+    with_tasks 為 False 時是「只有專題說明與組員」：不載入任務，組員的時數與擅長照範例填好，
+    但最後一位組員的每週時數留空（模擬還沒填的人），從 AI 拆任務開始體驗。
     輸入：days_ago int、with_tasks bool
     輸出：無
     """
@@ -493,10 +508,11 @@ def _load_demo(days_ago, with_tasks=True):
                  if task["status"] == "done" else task for task in tasks]
     if not with_tasks:
         tasks = []
-        members = [{**member, "weekly_hours": None, "unavailable_dates": [], "skills": []} for member in members]
+        # 模擬有人還沒填時間：最後一位的每週時數留空，擅長項目保留（以估計值計算，spec 4.2）
+        members[-1]["weekly_hours"] = None
 
     if days_ago > 0:
-        hours = effective_hours(members)
+        hours = effective_hours(members, tasks, project["start"], project["deadline"])
         capacities = {
             member["id"]: calc_capacity({**member, "weekly_hours": hours[member["id"]]},
                                         project["start"], project["deadline"])
@@ -540,11 +556,11 @@ def _render_progress_line():
         step_time = ("warn", "還沒有參與的組員")
     elif len(filled) == len(active_members):
         step_time = ("done", f"{len(filled)}/{len(active_members)} 人已填")
-    elif not filled:
-        # 沒有人填時沒有平均可用，每人先用預設值（spec 4.2）
+    elif not filled and not any(task.get("est_hours") is not None for task in tasks):
+        # 沒有人填、也還沒有有工時的任務時，每人先用預設值（spec 4.2）
         step_time = ("warn", f"0/{len(active_members)} 人已填，先以每人每週 {DEFAULT_WEEKLY_HOURS} 小時估算")
     else:
-        step_time = ("warn", f"{len(filled)}/{len(active_members)} 人已填，沒填的以平均估算")
+        step_time = ("warn", f"{len(filled)}/{len(active_members)} 人已填，沒填的以估計值計算")
     # 只看還沒完成、有工時的任務：已完成的任務有負責人，不代表其他任務都分好了
     assignable = [task for task in tasks if task.get("status") != "done" and task.get("est_hours") is not None]
     unassigned = [task for task in assignable if not task.get("assignee")]
@@ -569,6 +585,11 @@ def _render_progress_line():
 
 
 st.set_page_config(page_title="FairSplit 公平分工引擎", layout="wide")
+# 介面樣式（spec 3.1）：上傳區塊的英文換成中文；提示訊息移到右下角，不蓋住頂端的步驟卡片
+st.markdown("""<style>[data-testid="stFileUploaderDropzone"] :is(button p, [data-testid="stFileUploaderDropzoneInstructions"] span){font-size:0}
+[data-testid="stFileUploaderDropzone"] button p::after{content:"選擇檔案";font-size:.875rem}
+[data-testid="stFileUploaderDropzoneInstructions"] span::after{content:"或把檔案拖曳到這裡（每個最多 200 MB）";font-size:.8rem}
+[data-testid="stToastContainer"]{top:auto;bottom:1rem}</style>""", unsafe_allow_html=True)
 init_state()
 show_notice()
 render_sidebar()

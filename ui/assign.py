@@ -21,7 +21,7 @@ def render_assign_section():
     輸入：無（從 st.session_state 讀資料）
     輸出：無
     """
-    st.subheader("分配")
+    st.subheader("分配", anchor="assign-anchor")
     tasks = st.session_state["tasks"]
     members = st.session_state["members"]
     if not members or not tasks:
@@ -50,7 +50,8 @@ def render_assign_section():
 
 def _render_buttons(tasks):
     """（內部用）主按鈕依狀態改變；「全部重新分配」要先確認；可以用表格右上方的「返回上一步」回到分配前。"""
-    has_assigned = any(task.get("assignee") for task in tasks)
+    # 只有固定的任務（例如全員參與每人一份）有負責人時，還算「還沒分配」，主按鈕仍是「分配」
+    has_assigned = any(task.get("assignee") and not task.get("locked") for task in tasks)
     columns = st.columns([2, 2, 2, 3])
     if has_assigned:
         columns[0].button("分配未指派的任務", type="primary", on_click=_run_assign, args=(True,),
@@ -60,6 +61,8 @@ def _render_buttons(tasks):
     else:
         columns[0].button("分配", type="primary", on_click=_run_assign, args=(False,),
                           width="stretch")
+        if any(task.get("assignee") for task in tasks):
+            columns[1].caption("固定的任務（例如全員參與每人一份）已經有負責人，分配時不會動。")
 
     if st.session_state.get("assign_confirm_all", False):
         st.warning("全部重新分配會改掉已經公布的分工（固定與已完成的任務不會動），確定嗎？")
@@ -156,12 +159,13 @@ def _render_assign_table(tasks, members):
         rows.append({
             "id": task["id"],
             "title": task["title"],
-            "est_hours": task.get("est_hours"),
+            # 空值在 Streamlit 表格會顯示「None」，工時一律轉成文字，空白就是空字串（spec 15.5）
+            "est_hours": "" if task.get("est_hours") is None else f"{task['est_hours']:g}",
             "due_date": _short_date(task.get("due_date")),
             "assignee": name_by_id.get(task.get("assignee"), ""),
             "locked": bool(task.get("locked", False)),
             "status": STATUS_LABELS.get(task.get("status"), "未開始"),
-            "actual_hours": task.get("actual_hours"),
+            "actual_hours": "" if task.get("actual_hours") is None else f"{task['actual_hours']:g}",
         })
 
     edited = st.data_editor(
@@ -169,13 +173,13 @@ def _render_assign_table(tasks, members):
         column_config={
             "id": None,
             "title": st.column_config.TextColumn("任務名稱"),
-            "est_hours": st.column_config.NumberColumn("工時（空白＝待估）", format="%.1f"),
+            "est_hours": st.column_config.TextColumn("工時（空白＝待估）"),
             "due_date": st.column_config.TextColumn("截止日"),
             "assignee": st.column_config.SelectboxColumn("負責人", options=[""] + list(id_by_name)),
             "locked": st.column_config.CheckboxColumn("固定"),
             "status": st.column_config.SelectboxColumn("狀態", options=list(label_to_status), required=True),
-            "actual_hours": st.column_config.NumberColumn(
-                "實際工時（完成後填）", min_value=0.0, max_value=200.0, step=0.5, format="%.1f"
+            "actual_hours": st.column_config.TextColumn(
+                "實際工時（完成後填）", help="0–200 小時", validate=r"^\s*(\d+(\.\d*)?)?\s*$"
             ),
         },
         disabled=["id", "title", "est_hours", "due_date"],
@@ -242,7 +246,8 @@ def _task_line(task):
 
 def _render_summary(tasks, members):
     """（內部用）分工結果（純文字）：勾選要包含的項目，一鍵複製或下載 .txt（spec 3.1、案例 40）。"""
-    with st.expander("分工結果（純文字，可貼到群組）"):
+    # 給固定 key：勾選選項重跑畫面時，收合區塊維持展開（不給時會被當成新的元件而收起）
+    with st.expander("分工結果（純文字，可貼到群組）", key="assign_summary_expander"):
         columns = st.columns(len(SUMMARY_OPTIONS))
         options = set()
         for index, option in enumerate(SUMMARY_OPTIONS):
@@ -265,9 +270,13 @@ def _short_date(text):
 
 
 def _clean_hours(value):
-    """（內部用）把表格裡的實際工時轉成 float，空白轉成 None。"""
+    """（內部用）把表格裡的實際工時文字轉成 0–200 的 float，空白或看不懂時轉成 None。"""
     if value is None:
         return None
-    if isinstance(value, float) and math.isnan(value):
+    try:
+        hours = float(str(value).strip())
+    except ValueError:
         return None
-    return float(value)
+    if math.isnan(hours):
+        return None
+    return min(200.0, max(0.0, hours))

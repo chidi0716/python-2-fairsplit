@@ -1,4 +1,4 @@
-# A 的驗收案例（負責：A）：案例 6、12、13、14、38、39、40、44、47、48、50、56–58（spec 第 17 節）
+# A 的驗收案例（負責：A）：案例 6、12、13、14、38、39、40、44、47、48、50、56–60（spec 第 17 節）
 # 執行方式：在專案根目錄執行 python -m tests.test_a
 # 案例 12、13 的畫面部分以手動操作檢查，這裡只測邏輯。
 import sys
@@ -11,6 +11,11 @@ from logic.planner import assign_tasks, calc_share, reassign_unfinished
 from logic.members import next_member_id, parse_member_names, remove_member
 from logic.storage import load_json, save_json
 from ui.state import redo_last, track_history, undo_last, update_tasks
+from unittest.mock import patch
+
+from ai.tasks import split_tasks_with_ai
+from logic.fairness import summarize_fairness
+from logic.task_ops import add_all_member_copies, copy_task_for_all, is_all_member_copy
 
 # 測試用的暫存資料夾，測完會刪掉
 TMP_DIR = Path(__file__).parent / "_tmp_test_a"
@@ -158,10 +163,10 @@ def case_40():
     """案例 40：純文字摘要的預設內容與各勾選項目。"""
     project = {"name": "期末報告", "start": "2026-11-30", "deadline": "2026-12-18"}
     members = [
-        {"id": "m1", "name": "小明", "active": True},
-        {"id": "m2", "name": "小華", "active": True},
-        {"id": "m3", "name": "小美", "active": True},
-        {"id": "m4", "name": "阿杰", "active": False},
+        {"id": "m1", "name": "小明", "active": True, "weekly_hours": 6},
+        {"id": "m2", "name": "小華", "active": True, "weekly_hours": 6},
+        {"id": "m3", "name": "小美", "active": True, "weekly_hours": None},
+        {"id": "m4", "name": "阿杰", "active": False, "weekly_hours": None},
     ]
     tasks = [
         {"id": "T1", "title": "寫報告", "est_hours": 3, "due_date": "2026-12-10", "assignee": "m1", "status": "done"},
@@ -180,6 +185,8 @@ def case_40():
     text = format_summary(project, members, tasks, capacities, {"每人合計工時", "可用時數與負載率"})
     check("案例 40 純文字摘要：勾選每人合計工時、可用時數與負載率",
           "小明：寫報告、做簡報　共 5 小時　可用 24 小時，負載率 0.21" in text)
+    check("案例 40 純文字摘要：沒填時數的人不寫負載率，標「時數未填」",
+          "小美：（目前沒有任務）　共 0 小時　時數未填（以約 24 小時估算）" in text)
 
     order_tasks = [dict(tasks[1], due_date="2026-12-12"), tasks[0]]
     check("案例 40 純文字摘要：依截止日排序",
@@ -330,6 +337,66 @@ def case_56_to_58():
     )
 
 
+def case_59():
+    """案例 59：全員參與的任務跟著組員異動（spec 4.6），以及白話總結的「可用時間較少」（spec 4.4）。"""
+    base = [{"id": "T1", "title": "上台", "est_hours": 2, "assignee": None, "locked": False, "status": "todo",
+             "actual_hours": None, "due_date": None, "group": None, "depends_on": [], "category": "上台報告"},
+            {"id": "T2", "title": "寫報告", "est_hours": 4, "assignee": "m3", "locked": False, "status": "todo",
+             "actual_hours": None, "due_date": None, "group": None, "depends_on": [], "category": None}]
+    tasks = copy_task_for_all(base, "T1", ["m1", "m2", "m3"])
+    members = [{"id": m, "name": m, "weekly_hours": 6, "unavailable_dates": [], "active": True,
+                "skills": [], "joined": None} for m in ["m1", "m2", "m3"]]
+    _, after_remove = remove_member(members, tasks, "m3")
+    check("案例 59 刪除組員時刪掉他那份全員任務，其他任務改為未指派",
+          [t["id"] for t in after_remove] == ["T1", "T2", "T3"]
+          and next(t for t in after_remove if t["id"] == "T2")["assignee"] is None)
+    added = add_all_member_copies(after_remove, "m4")
+    new_copy = added[-1]
+    check("案例 59 新組員補上一份全員任務（指派給他、固定、未開始）",
+          len(added) == 4 and new_copy["id"] == "T4" and new_copy["assignee"] == "m4"
+          and new_copy["locked"] and new_copy["group"] == "T1" and is_all_member_copy(new_copy)
+          and add_all_member_copies(added, "m4") == added)
+    done = [dict(t, status="done") if t.get("group") else t for t in after_remove]
+    check("案例 59 全員任務都已完成時，新組員不補", add_all_member_copies(done, "m4") == done)
+    project = {"name": "期末報告", "deadline": "2026-12-18"}
+    only_all = [t for t in tasks if t.get("group")]
+    text = format_summary(project, members, only_all, {"m1": 20, "m2": 20, "m3": 20}, {"每人合計工時"})
+    check("案例 59 只有全員任務的人寫「（只有全員的任務）」，不寫「目前沒有任務」",
+          "m1：（只有全員的任務）　共 2 小時" in text and "目前沒有任務" not in text)
+    response = '{"tasks": [{"title": "上台", "est_hours": 2, "all_members": true}, {"title": "做海報", "est_hours": 3}]}'
+    with patch("ai.tasks.call_ai", return_value=(response, None)):
+        generated, _ = split_tasks_with_ai("專題", "2026-12-18", 3, 2, {},
+                                           [{"title": t["title"], "est_hours": 2} for t in tasks], "", [], "add")
+    check("案例 59 補充模式不會把已有的全員任務再加一次",
+          [t["title"] for t in generated] == ["做海報"])
+    names = {"m1": "甲", "m2": "乙", "m3": "丙"}
+    check("案例 59 只是分得少、還有空的人不算「可用時間較少」",
+          summarize_fairness({"m1": 20, "m2": 12, "m3": 11}, {"m1": 22.9, "m2": 18, "m3": 12}, [], names)
+          == "分工有落差：其他人從 12 到 20 小時，可以考慮調整；可用時間較少：丙（分到 11／可用 12 小時）")
+
+
+def case_60():
+    """案例 60：任務太大、有人超過可用時間時，把負載率最高者的任務移走或互換（spec 4.3 第 6 步）。"""
+    capacities = {"m1": 22.9, "m2": 18, "m3": 12, "m4": 23.1}
+    skills = {"m1": ["資料蒐集", "文書撰寫"], "m2": ["統整協調", "上台報告"], "m3": ["美編設計"], "m4": ["文書撰寫"]}
+    rows = [(12, "資料蒐集"), (10, "資料蒐集"), (10, "資料蒐集"), (14, "文書撰寫"), (12, "美編設計"), (6, "統整協調")]
+    tasks = [{"id": f"T{i + 1}", "est_hours": h, "category": c} for i, (h, c) in enumerate(rows)]
+    tasks += [{"id": f"T{7 + i}", "est_hours": 3, "locked": True, "assignee": m} for i, m in enumerate(capacities)]
+    result = assign_tasks(tasks, capacities, skills)
+    loads = {m: sum(t["est_hours"] for t in tasks if result[t["id"]] == m) for m in capacities}
+    check("案例 60 (a) 有人超過可用時間時再調整：最高負載率從 1.17 降到 1.08，固定的任務不動",
+          loads == {"m1": 21, "m2": 17, "m3": 13, "m4": 25}
+          and all(result[f"T{7 + i}"] == m for i, m in enumerate(capacities)))
+    capacities = {"m1": 22.9, "m2": 18, "m3": 12, "m4": 18}
+    rows = [(6, "文書撰寫")] * 5 + [(8, "資料蒐集"), (6, "資料蒐集"), (4, "美編設計"), (3, "美編設計"), (3, "統整協調")]
+    tasks = [{"id": f"T{i + 1}", "est_hours": h, "category": c} for i, (h, c) in enumerate(rows)]
+    tasks += [{"id": f"T{11 + i}", "est_hours": 2, "locked": True, "assignee": m} for i, m in enumerate(capacities)]
+    result = assign_tasks(tasks, capacities, skills)
+    loads = {m: sum(t["est_hours"] for t in tasks if result[t["id"]] == m) for m in capacities}
+    check("案例 60 (b) 沒有人超過但有落差（22／17／9／14）時拉近工時，不讓任何人超過",
+          loads == {"m1": 17, "m2": 17, "m3": 12, "m4": 16})
+
+
 def remove_tmp_dir():
     """刪掉測試用的暫存資料夾。"""
     if not TMP_DIR.exists():
@@ -365,6 +432,8 @@ def main():
         case_47()
         week_cases()
         case_56_to_58()
+        case_59()
+        case_60()
     finally:
         remove_tmp_dir()
     if not all(results):

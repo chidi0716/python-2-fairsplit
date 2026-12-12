@@ -255,10 +255,12 @@ def summarize_fairness(hours, capacities, overload, names):
         return f"{value:.1f}".rstrip("0").rstrip(".")
 
     maximum_hours = max(hours.values())
+    # 時間較少：可用工時比最多者分到的少，且自己已接近上限（差 2 小時內），只是分得少的人不算（spec 4.4）
     limited_members = [
         member_id
         for member_id in hours
         if capacities.get(member_id, 0) < maximum_hours
+        and hours[member_id] >= capacities.get(member_id, 0) - 2
     ]
     balanced_members = [
         member_id for member_id in hours if member_id not in limited_members
@@ -267,6 +269,8 @@ def summarize_fairness(hours, capacities, overload, names):
         balanced_members = list(hours)
     minimum_hours = min(hours[member_id] for member_id in balanced_members)
     who = "其他人" if limited_members else "每人"
+    if limited_members and len(balanced_members) == 1:  # 「其他人」只有一位時寫姓名
+        who = names.get(balanced_members[0], balanced_members[0])
 
     if maximum_hours - minimum_hours <= max(maximum_hours * 0.2, 2):
         if minimum_hours == maximum_hours:

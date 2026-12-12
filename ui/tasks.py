@@ -80,7 +80,9 @@ def _confirm_completed_deletions():
 
 
 def _as_date(value):
-    if value is None or value is pd.NaT:
+    if isinstance(value, str):
+        value = value.strip()
+    if value is None or value is pd.NaT or value == "":
         return None
     if isinstance(value, datetime):
         return value.date()
@@ -98,6 +100,14 @@ def _as_date(value):
     except (TypeError, ValueError):
         return None
 
+
+# 表格空值在 Streamlit 會顯示「None」，所以會留空的工時與截止日改用文字欄（spec 15.5）
+def _parse_hours(value):
+    """（內部用）表格裡的工時文字轉成 0.5–20 的 float；空白或看不懂時回傳 None。"""
+    try:
+        return min(20.0, max(0.5, float(value)))
+    except (TypeError, ValueError):
+        return None
 
 def _attachment_data(uploaded_files):
     text_parts = []
@@ -191,6 +201,11 @@ def _merge_generated_tasks(existing, generated, mode):
         additions = [dict(task) for task in existing] + [
             task for task in additions if task.get("id") not in existing_by_id
         ]
+    # AI 標成每個人都要做的任務，直接複製給每位參與的組員並固定（spec 4.6、5.4）
+    all_ids = [task["id"] for task in additions if task.pop("all_members", False)]
+    active_ids = [m["id"] for m in st.session_state.get("members", []) if m.get("active", True)]
+    for task_id in all_ids:
+        additions = copy_task_for_all(additions, task_id, active_ids)
     return additions
 
 
@@ -219,7 +234,7 @@ def render_tasks_tab():
         st.info("還沒有任務：按「AI 拆任務」自動產生，或直接在下方表格輸入。")
 
     uploaded_files = st.file_uploader(
-        "上傳專題相關檔案（可多選）",
+        "上傳專題相關檔案（png、jpg、txt、pdf、pptx，可多選）",
         type=["png", "jpg", "jpeg", "txt", "pdf", "pptx"],
         accept_multiple_files=True,
         key="tasks_attachments",
@@ -354,6 +369,7 @@ def render_tasks_tab():
             _as_date(task.get("due_date")) or date.max,
         ),
     )
+    name_by_id = {member.get("id"): member.get("name", "") for member in st.session_state.get("members", [])}
     rows = []
     for task in display_tasks:
         due_date = _as_date(task.get("due_date"))
@@ -361,17 +377,17 @@ def render_tasks_tab():
             {
                 "id": task.get("id"),
                 "title": task.get("title", ""),
-                "est_hours": task.get("est_hours"),
-                # 工時留空顯示「待估」、AI 估的標「AI 估計」（spec 3.1）；表格本身的空值只能顯示 None
+                "est_hours": "" if task.get("est_hours") is None else f"{task['est_hours']:g}",
+                # 工時留空顯示「待估」、AI 估的標「AI 估計」（spec 3.1）
                 "ai": "待估" if task.get("est_hours") is None else ("AI 估計" if task.get("est_source") == "ai" else ""),
                 "category": task.get("category") or "",
-                "due_date": due_date,
+                "due_date": due_date.isoformat() if due_date else "",
+                # 唯讀：全員參與的每一份名稱相同，要看負責人才分得出來
+                "assignee": name_by_id.get(task.get("assignee"), ""),
                 "locked": bool(task.get("locked", False)),
             }
         )
 
-    start_limit = project_start or date.min
-    deadline_limit = project_deadline or date.max
     editor_data = pd.DataFrame(
         rows,
         columns=[
@@ -381,12 +397,9 @@ def render_tasks_tab():
             "ai",
             "category",
             "due_date",
+            "assignee",
             "locked",
         ],
-    )
-    editor_data["due_date"] = pd.to_datetime(
-        editor_data["due_date"],
-        errors="coerce",
     )
     # 表格右上方的「返回上一步」「取消返回」，和其他表格共用同一份歷史（spec 3.1）
     render_undo_buttons("tasks")
@@ -398,17 +411,16 @@ def render_tasks_tab():
             "ai",
             "category",
             "due_date",
+            "assignee",
             "locked",
         ],
         column_config={
             "id": None,
             "title": st.column_config.TextColumn("任務名稱", required=False),
-            "est_hours": st.column_config.NumberColumn(
+            "est_hours": st.column_config.TextColumn(
                 "工時",
-                min_value=0.5,
-                max_value=20.0,
-                step=0.5,
-                required=False,
+                help="0.5–20 小時；空白＝待估",
+                validate=r"^\s*(\d+(\.\d*)?)?\s*$",
             ),
             "ai": st.column_config.TextColumn(
                 "備註",
@@ -419,10 +431,15 @@ def render_tasks_tab():
                 "類型",
                 options=[""] + CATEGORIES,
             ),
-            "due_date": st.column_config.DateColumn(
+            "due_date": st.column_config.TextColumn(
                 "截止日",
-                min_value=start_limit,
-                max_value=deadline_limit,
+                help="例如 2026-12-20；空白＝沒有截止日",
+                validate=r"^\s*(\d{4}-\d{2}-\d{2})?\s*$",
+            ),
+            "assignee": st.column_config.TextColumn(
+                "負責人",
+                help="到「分配與指標」分頁指派或修改",
+                disabled=True,
             ),
             "locked": st.column_config.CheckboxColumn("固定"),
         },
@@ -454,11 +471,7 @@ def render_tasks_tab():
             task_id = next_task_id(ids_for_new_tasks)
             ids_for_new_tasks.append({"id": task_id})
             due_date = _as_date(row.get("due_date"))
-            hours = row.get("est_hours")
-            try:
-                hours = None if hours is None or pd.isna(hours) else float(hours)
-            except (TypeError, ValueError):
-                hours = None
+            hours = _parse_hours(row.get("est_hours"))
             updated_tasks.append(
                 _new_task_from_row(
                     {
@@ -474,11 +487,7 @@ def render_tasks_tab():
 
         updated = dict(original)
         updated["title"] = title.strip()
-        hours = row.get("est_hours")
-        try:
-            hours = None if hours is None or pd.isna(hours) else float(hours)
-        except (TypeError, ValueError):
-            hours = None
+        hours = _parse_hours(row.get("est_hours"))
         if hours != original.get("est_hours"):
             updated["est_source"] = "manual"
         updated["est_hours"] = hours
@@ -591,7 +600,7 @@ def render_tasks_tab():
         if "tasks_split_parts" not in st.session_state:
             st.session_state["tasks_split_parts"] = 2
         parts = count_column.number_input(
-            "拆給幾人",
+            "拆成幾份",
             min_value=2,
             max_value=6,
             step=1,
@@ -599,7 +608,8 @@ def render_tasks_tab():
             disabled=ai_running,
         )
         if split_button_column.button(
-            "拆給幾人",
+            "拆開",
+            help="把選的任務平均拆成幾份，之後可以分給不同人",
             key="tasks_split_action",
             disabled=ai_running,
         ):
@@ -641,7 +651,7 @@ def render_tasks_tab():
         st.session_state["tasks_chat_history"] = []
     if "tasks_pending_tasks" not in st.session_state:
         st.session_state["tasks_pending_tasks"] = None
-    with st.expander("請 AI 修改任務"):
+    with st.expander("請 AI 修改任務", key="tasks_chat_expander"):
         for item in st.session_state.get("tasks_chat_history", []):
             with st.chat_message(item.get("role", "assistant")):
                 st.write(item.get("content", ""))

@@ -1,6 +1,8 @@
 # 組員 id、刪除組員、解析貼上的姓名（負責：A）
 # 規格：docs/spec.md 第 16 節，函式名稱、參數與回傳型別須完全一致。
 
+from logic.task_ops import is_all_member_copy
+
 
 def next_member_id(members):
     """產生下一個組員 id。
@@ -20,6 +22,7 @@ def next_member_id(members):
 
 def remove_member(members, tasks, member_id):
     """刪除組員（案例 14）：做過任務的人改為「不再參與」並保留，沒做過的直接移除。
+    他那份未完成的「全員參與」任務一併刪除，其他未完成任務改為未指派。
     輸入：members 組員 list[dict]；tasks 任務 list[dict]；member_id 組員 id str
     輸出：(新組員 list, 新任務 list)；不改動傳入的原資料
     """
@@ -42,6 +45,8 @@ def remove_member(members, tasks, member_id):
         new_task = dict(task)
         # 他負責的未完成任務：改成未指派並取消固定，讓之後重新分配；已完成的保留在他名下
         if new_task.get("assignee") == member_id and new_task.get("status") != "done":
+            if is_all_member_copy(new_task):  # 他那份全員參與直接刪掉，免得別人上台兩次（spec 4.6）
+                continue
             new_task["assignee"] = None
             new_task["locked"] = False
         new_tasks.append(new_task)

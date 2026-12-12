@@ -82,13 +82,35 @@ def _format_hours(hours):
     return f"{hours:.1f}".rstrip("0").rstrip(".")
 
 
+def _unfilled_ids(members):
+    """（內部用）參與中但沒填每週時數的組員 id：可用時間是估計值，不判斷是否超過（spec 4.4）。"""
+    return {
+        member["id"] for member in members
+        if member.get("active", True) and member.get("weekly_hours") is None
+    }
+
+
+def _filled_overload(rates, members):
+    """（內部用）超過可用時間的組員，只算有填每週時數的人（spec 4.4）。"""
+    unfilled = _unfilled_ids(members)
+    return [member_id for member_id in find_overload(rates) if member_id not in unfilled]
+
+
+def _summary_text(hours, capacities, overload, names, members, estimated_note):
+    """（內部用）白話總結；全組都沒填時數時不判斷做不做得完，請大家先填時間（spec 4.4）。"""
+    active = [member for member in members if member.get("active", True)]
+    if hours and active and len(_unfilled_ids(members)) == len(active):
+        low, high = min(hours.values()), max(hours.values())
+        spread = _format_hours(low) if low == high else f"{_format_hours(low)}–{_format_hours(high)}"
+        return (f"每人分到約 {spread} 小時；大家還沒填可用時間，"
+                "到「可用時間」分頁填寫後才能判斷做不做得完")
+    return summarize_fairness(hours, capacities, overload, names) + estimated_note
+
+
 def _estimated_hours_note(members):
-    if any(
-        member.get("active", True) and member.get("weekly_hours") is None
-        for member in members
-    ):
-        return "（時數是估計值）"
-    return ""
+    # 寫出是誰的時數是估計值，免得以為有填的人也是猜的
+    names = [member["name"] for member in members if member.get("active", True) and member.get("weekly_hours") is None]
+    return f"（{'、'.join(names)}的時數是估計值）" if names else ""
 
 
 def _tasks_with_changes(tasks, changes):
@@ -108,8 +130,8 @@ def _show_pending_effects(changes, tasks, members, capacities, names, estimated_
     proposed_rates = calc_load_rates(proposed_tasks, capacities)
     current_hours = calc_assigned_hours(tasks, capacities)
     proposed_hours = calc_assigned_hours(proposed_tasks, capacities)
-    current_overload = find_overload(current_rates)
-    proposed_overload = find_overload(proposed_rates)
+    current_overload = _filled_overload(current_rates, members)
+    proposed_overload = _filled_overload(proposed_rates, members)
 
     st.markdown("**套用後的效果**")
     task_by_id = {task.get("id"): task for task in tasks}
@@ -123,13 +145,11 @@ def _show_pending_effects(changes, tasks, members, capacities, names, estimated_
 
     st.write(
         "套用前："
-        + summarize_fairness(current_hours, capacities, current_overload, names)
-        + estimated_note
+        + _summary_text(current_hours, capacities, current_overload, names, members, estimated_note)
     )
     st.write(
         "套用後："
-        + summarize_fairness(proposed_hours, capacities, proposed_overload, names)
-        + estimated_note
+        + _summary_text(proposed_hours, capacities, proposed_overload, names, members, estimated_note)
     )
 
     for member in members:
@@ -180,7 +200,7 @@ def _show_pending_effects(changes, tasks, members, capacities, names, estimated_
 
 def _render_metrics_chat(project, members, tasks, capacities, names, estimated_note):
     st.session_state.setdefault("metrics_chat_history", [])
-    with st.expander("問 AI 對分工的意見"):
+    with st.expander("問 AI 對分工的意見", key="metrics_chat_expander"):
         history = st.session_state["metrics_chat_history"]
         for entry in history:
             with st.chat_message(entry["role"]):
@@ -245,7 +265,7 @@ def render_metrics_section():
     capacities = st.session_state["capacities"]
     project = st.session_state["project"]
 
-    st.subheader("公平指標")
+    st.subheader("公平指標", anchor="metrics-anchor")
     if not capacities:
         st.info("請先到上方按「分配」，計算每位組員的可用工時。")
         return
@@ -258,14 +278,15 @@ def render_metrics_section():
     ]
     work_shares = calc_work_share(participating_tasks)
     time_shares = calc_time_share(capacities)
-    overloaded_member_ids = find_overload(rates)
+    # 沒填時數的人可用時間是估計值，不判斷是否超過（spec 4.4）
+    overloaded_member_ids = _filled_overload(rates, members)
+    unfilled_ids = _unfilled_ids(members)
     names = {member["id"]: member["name"] for member in members}
     estimated_note = _estimated_hours_note(members)
 
-    summary = summarize_fairness(
-        assigned_hours, capacities, overloaded_member_ids, names
-    )
-    st.write(summary + estimated_note)
+    st.write(_summary_text(
+        assigned_hours, capacities, overloaded_member_ids, names, members, estimated_note
+    ))
     st.caption(
         "每人的總工時盡量接近；負載率＝分到的工時 ÷ 有空的工時，"
         "超過 1 代表做不完"
@@ -275,8 +296,12 @@ def render_metrics_section():
     for member in members:
         member_id = member["id"]
         capacity = capacities.get(member_id, 0)
+        unfilled = member_id in unfilled_ids
         chart_rows.append({
-            "組員": member["name"] if capacity > 0 else f"{member['name']}\n未參與",
+            "組員": (f"{member['name']}\n未參與" if capacity <= 0
+                     else f"{member['name']}\n時數未填" if unfilled else member["name"]),
+            # 沒填時數的人可用工時是估計值，不畫可用時間的紅線（spec 4.4）
+            "已填": not unfilled,
             "分配工時": assigned_hours.get(member_id, 0),
             "可用工時": capacity,
             "可用標籤": (
@@ -288,13 +313,13 @@ def render_metrics_section():
 
     if chart_rows:
         chart_data = pd.DataFrame(chart_rows)
-        axis_max = max(
-            1,
-            max(
-                max(assigned_hours.values(), default=0),
-                max(capacities.values(), default=0),
-            ) * 1.1,
-        )
+        most_assigned = max(assigned_hours.values(), default=0)
+        most_capacity = max(capacities.values(), default=0)
+        # 有人可用時間特別多（例如每週 45 小時）時，座標只拉到分到最多者的 2 倍（至少多 10 小時），
+        # 其他人的長條才看得清楚；超出的紅線畫在最上方，標籤照寫實際時數
+        top = most_capacity if most_assigned == 0 else min(most_capacity, max(most_assigned * 2, most_assigned + 10))
+        axis_max = max(1, max(most_assigned, top) * 1.1)
+        chart_data["可用工時"] = chart_data["可用工時"].clip(upper=axis_max / 1.1)
         y_scale = alt.Scale(domain=[0, axis_max])
         bars = alt.Chart(chart_data).mark_bar().encode(
             x=alt.X("組員:N", sort=None, axis=alt.Axis(labelAngle=0)),
@@ -303,16 +328,18 @@ def render_metrics_section():
                 scale=y_scale,
                 axis=alt.Axis(title="工時（小時）"),
             ),
-            tooltip=["組員:N", "分配工時:Q", "可用工時:Q"],
+            tooltip=["組員:N", "分配工時:Q", "可用標籤:N"],
         )
-        capacity_marks = alt.Chart(chart_data).mark_tick(
+        # 紅線與標籤只畫有填時數的人
+        mark_data = chart_data[chart_data["已填"]]
+        capacity_marks = alt.Chart(mark_data).mark_tick(
             color="#a83232", thickness=3, size=20
         ).encode(
             x=alt.X("組員:N", sort=None),
             y=alt.Y("可用工時:Q", scale=y_scale),
-            tooltip=["組員:N", "可用工時:Q"],
+            tooltip=["組員:N", "可用標籤:N"],
         )
-        capacity_labels = alt.Chart(chart_data).mark_text(
+        capacity_labels = alt.Chart(mark_data).mark_text(
             align="left", dx=5, dy=-6, color="#8c2d2d", size=10
         ).encode(
             x=alt.X("組員:N", sort=None),
@@ -333,21 +360,17 @@ def render_metrics_section():
             if task.get("assignee") == member_id:
                 assigned_task_count += 1
 
-        # 算式最後就是負載率，不再另外重複寫一次
         if capacity <= 0:
             load_text = "未參與（沒有可用時間）"
-            time_text = "未參與"
             member_hours_text = "未參與"
         else:
             member_hours = assigned_hours.get(member_id, 0)
-            load_text = format_load_formula(member_hours, capacity)
-            time_text = f"{time_shares.get(member_id, 0) * 100:.0f}%"
+            # 只寫分到與可用；算式與佔比放在「詳細數據」（spec 4.4）
+            load_text = f"分到 {_format_hours(member_hours)}／可用 {_format_hours(capacity)} 小時（負載率 {member_hours / capacity:.2f}）"
+            if member_id in unfilled_ids:  # 可用工時是估計值，不計負載率（spec 4.4）
+                load_text = f"分到 {_format_hours(member_hours)} 小時（時數未填，不計負載率）"
             member_hours_text = f"{_format_hours(member_hours)} 小時"
-        work_text = f"{work_shares.get(member_id, 0) * 100:.0f}%"
-        st.write(
-            f"**{member_name}**：{load_text}；"
-            f"工作量佔比 {work_text} ／時間佔比 {time_text}"
-        )
+        st.write(f"**{member_name}**：{load_text}")
 
         if capacity > 0 and assigned_task_count == 0:
             st.info(f"{member_name}目前沒有分到任務")
@@ -359,13 +382,17 @@ def render_metrics_section():
 
     for member_id in overloaded_member_ids:
         member_name = names.get(member_id, member_id)
-        st.warning(f"{member_name}：超過可用時間{estimated_note}")
+        # 超載的都是有填時數的人，不接估計值的註記；附上下一步（設計原則 5）
+        st.warning(f"{member_name}：超過可用時間（分到 {_format_hours(assigned_hours.get(member_id, 0))}／可用 "
+                   f"{_format_hours(capacities.get(member_id, 0))} 小時）。可以到「任務」分頁把大任務拆開，"
+                   "再按「全部重新分配」，或手動改給還有空的人。")
 
     total_task_hours = sum(
         task["est_hours"] for task in tasks if task.get("est_hours") is not None
     )
     total_capacity = sum(capacities.values())
-    if total_task_hours > total_capacity:
+    # 全組都沒填時數時，可用時間全是估計值，不提示還差多少
+    if total_task_hours > total_capacity and len(unfilled_ids) < sum(m.get("active", True) for m in members):
         shortfall = total_task_hours - total_capacity
         st.info(
             f"還差 {_format_hours(shortfall)} 小時：延後截止日、刪減任務或請大家增加時間"
@@ -425,5 +452,8 @@ def render_metrics_section():
                 f"分配工時 {member_hours_text}；任務數 {assigned_task_count}；"
                 f"完成率 {progress_text}；{bias_text}"
             )
+            if capacity > 0 and member_id not in unfilled_ids:  # 負載率算式與佔比放這裡（spec 4.4）
+                st.caption(f"{format_load_formula(assigned_hours.get(member_id, 0), capacity)}；工作量佔比 "
+                           f"{work_shares.get(member_id, 0):.0%}／時間佔比 {time_shares.get(member_id, 0):.0%}")
 
     _render_metrics_chat(project, members, tasks, capacities, names, estimated_note)

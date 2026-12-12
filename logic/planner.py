@@ -144,7 +144,53 @@ def assign_tasks(tasks, capacities, skills=None, only_unassigned=False):
         assignments[task["id"]] = assignee
         loads[assignee] += task["est_hours"]
 
+    rebalance(assignments, loads, eligible_capacities, pending_tasks)
     return assignments
+
+
+def rebalance(assignments, loads, capacities, movable):
+    """分完後再調整（spec 4.3 第 6 步）：有人超過可用時間時，降低最高的負載率；沒有人超過、
+    但白話總結會判定「分工有落差」時，在不讓任何人超過的前提下拉近工時。
+    做法是把這次分配的一個任務移給別人或和別人互換，有改善才採用，重複到不能再改善。
+    輸入：assignments 任務 id → 組員 id dict；loads 目前工時 dict；capacities 可用工時 dict（皆 > 0）；
+          movable 這次分配的任務 list[dict]（固定、已完成的不動）
+    輸出：無；直接修改 assignments 與 loads
+    """
+    def by_rate(trial):
+        return sorted((trial[member_id] / capacities[member_id] for member_id in trial), reverse=True)
+
+    def by_hours(trial):
+        if any(trial[member_id] > capacities[member_id] for member_id in trial):
+            return None
+        return sorted(trial.values(), reverse=True)
+
+    # 判斷「有落差」的方式和白話總結相同（spec 4.4）：可用時間較少、已接近自己上限的人不算
+    top = max(loads.values())
+    balanced = [hours for member_id, hours in loads.items()
+                if not (capacities[member_id] < top and hours >= capacities[member_id] - 2)] or list(loads.values())
+    if max(by_rate(loads)) > 1:
+        score = by_rate
+    elif max(balanced) - min(balanced) > max(top * 0.2, 2):
+        score = by_hours
+    else:
+        return
+    while True:
+        best = (score(loads), None)
+        for task in movable:
+            owner = assignments[task["id"]]
+            for other in [member_id for member_id in loads if member_id != owner]:
+                for swap in [None] + [item for item in movable if assignments[item["id"]] == other]:
+                    moved = task["est_hours"] - (swap["est_hours"] if swap else 0)
+                    trial = {**loads, owner: loads[owner] - moved, other: loads[other] + moved}
+                    if score(trial) is not None and score(trial) < best[0]:
+                        best = (score(trial), (task, owner, other, swap, trial))
+        if best[1] is None:
+            return
+        task, owner, other, swap, trial = best[1]
+        loads.update(trial)
+        assignments[task["id"]] = other
+        if swap:
+            assignments[swap["id"]] = owner
 
 
 def topo_order(tasks):

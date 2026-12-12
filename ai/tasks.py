@@ -85,9 +85,14 @@ def build_task_prompt(
                 "- 同一份成果的前後步驟（例如設計問卷、發放、分析）放在同一個任務，不要拆成零碎的小步驟；"
                 "份量大到一個人來不及完成，或可以分給不同人同時進行時才拆開，"
                 "並依可以平行進行的部分拆（例如書面報告依章節、程式依功能）。",
-                "- 任務的數量與大小依專題的規模、要求與人數決定，不要為了湊數拆細，也不要把應該分開的工作塞在同一個任務。",
-                "- 每個人都要一起做的事（例如全員上台、全員排練）只列一個任務，工時填一個人要花的時間；"
-                "組長之後可以用「全員參與」複製給每個人。",
+                "- 任務之間盡量沒有先後順序，讓大家可以同時開始：依章節或主題拆，"
+                "每個人負責的部分從查資料、撰寫到排版、做自己那幾頁簡報都放在同一個任務（格式事先講好，各自照著做）；"
+                "不要另外列出要等別人做完才能開始的任務（例如最後統整、整份報告排版、格式校對、整份簡報製作）。",
+                "- 任務的數量與大小依專題的規模、要求與人數決定，不要為了湊數拆細，也不要把應該分開的工作塞在同一個任務；"
+                "每個任務以 2–8 小時為宜，任務數通常是人數的 2–3 倍，分配時才排得平均。"
+                "不同的章節或主題不要合併成一個任務（例如「現況與工具實測」應該是兩個任務）。",
+                "- 每個人都要一起做的事（例如全員上台、全員排練）只列一個任務，工時填一個人要花的時間，"
+                "名稱不必寫「全員」，並加上 \"all_members\": true；程式會自動複製給每個人。",
             ]
         )
     prompt_lines.extend(
@@ -97,7 +102,8 @@ def build_task_prompt(
             "- 類型：從「" + "、".join(CATEGORIES) + "」選最接近的一個。",
             "",
             "只回傳 JSON，不要任何說明文字，格式如下：",
-            '{"tasks": [{"title": "任務名稱，30 字以內", "est_hours": 3, "category": "資料蒐集"}]}',
+            '{"tasks": [{"title": "任務名稱，30 字以內", "est_hours": 3, "category": "資料蒐集"},'
+            ' {"title": "上台報告", "est_hours": 1, "category": "上台報告", "all_members": true}]}',
             "",
             "專題描述：",
             description,
@@ -144,11 +150,15 @@ def normalize_task(task):
     if normalized_hours is None:
         return None, "估計工時不合法"
     category = task.get("category")
-    return {
+    normalized = {
         "title": title.strip()[:30],
         "est_hours": normalized_hours,
         "category": category if category in CATEGORIES else None,
-    }, ""
+    }
+    # 每個人都要做的任務：AI 標 all_members，畫面套用時自動「全員參與」（spec 5.4）
+    if task.get("all_members") is True or str(task.get("all_members")).lower() == "true":
+        normalized["all_members"] = True
+    return normalized, ""
 
 
 def _error_message(error_kind, action="手動輸入"):
@@ -220,9 +230,10 @@ def split_tasks_with_ai(
 
     valid_tasks = []
     invalid_count = 0
-    # 補充模式：和現有任務同名的不再加入，避免同一個任務出現兩次
+    # 補充模式：和現有任務同名的不再加入，避免同一個任務出現兩次；
+    # 「全員參與」的複本名稱多了「（全員）」，比對時去掉，AI 再列一次上台報告才不會又複製一輪
     existing_keys = {
-        str(task.get("title", "") if isinstance(task, dict) else task).strip().casefold()
+        str(task.get("title", "") if isinstance(task, dict) else task).strip().removesuffix("（全員）").casefold()
         for task in existing_titles
     } if mode == "add" else set()
     seen_titles = set(existing_keys)

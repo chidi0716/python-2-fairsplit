@@ -5,13 +5,14 @@ from datetime import date, timedelta
 import streamlit as st
 
 from ai.availability import parse_availability_with_ai
-from logic.capacity import effective_hours
-from logic.task_ops import CATEGORIES
+from logic.capacity import blank_weekly_hours, effective_hours
+from logic.members import remove_member
+from logic.task_ops import CATEGORIES, add_all_member_copies
 from ui.state import render_undo_buttons, update_tasks
 
 WEEKDAY_NAMES = ["一", "二", "三", "四", "五", "六", "日"]
 
-# 每週超過這個時數時提醒「確定嗎？」（spec 3.1）
+# 每週超過這個時數時提醒檢查有沒有填錯（spec 3.1）
 HOURS_WARNING = 40
 
 
@@ -30,16 +31,20 @@ def render_availability_tab():
     # 「返回上一步」「取消返回」放在卡片右上方（spec 3.1）
     render_undo_buttons("availability")
 
-    hours_by_id = effective_hours(members)
-    nobody_filled = all(
-        member.get("weekly_hours") is None for member in members if member.get("active", True)
-    )
+    project = st.session_state["project"]
+    tasks = st.session_state["tasks"]
+    hours_by_id = effective_hours(members, tasks, project["start"], project["deadline"])
+    # 留空的人的估算來源（spec 4.2）：預設值、有填者的平均，或分擔其他人做不完的工時
+    blank_hours = blank_weekly_hours(members, tasks, project["start"], project["deadline"])
+    filled = [m["weekly_hours"] for m in members if m.get("active", True) and m.get("weekly_hours") is not None]
+    source = ("預設值" if blank_hours is None else "全組人均需要的時數" if not filled
+              else "有填者的平均" if blank_hours == sum(filled) / len(filled) else "分擔其他人做不完的工時")
     # 每兩人一列：同一列的卡片頂端對齊，畫面順序也和組員名單一致
     for row_start in range(0, len(members), 2):
         columns = st.columns(2)
         for column, member in zip(columns, members[row_start : row_start + 2]):
             with column.container(border=True):
-                _render_member_card(member, hours_by_id.get(member["id"], 0), nobody_filled)
+                _render_member_card(member, hours_by_id.get(member["id"], 0), source)
 
 
 # ---------- 以下是本檔內部用的小函式 ----------
@@ -56,9 +61,7 @@ def _render_overview():
     total_capacity = sum(capacities.values())
     people = sum(1 for capacity in capacities.values() if capacity > 0)
     days = (date.fromisoformat(project["deadline"]) - date.fromisoformat(project["start"])).days + 1
-    estimated = any(
-        member.get("weekly_hours") is None for member in members if member.get("active", True)
-    )
+    estimated = [m["name"] for m in members if m.get("active", True) and m.get("weekly_hours") is None]
 
     if not tasks:
         st.info(f"還沒有任務；大家可用 {total_capacity:.1f} 小時。先到「任務」分頁列出要做的事。")
@@ -67,23 +70,28 @@ def _render_overview():
     text = f"任務共 {task_hours:g} 小時"
     if pending:
         text += f"（另有 {pending} 個待估）"
-    text += f"；大家可用 {total_capacity:.1f} 小時，"
+    # 全組都沒填時，估計值是從任務工時倒推的，一定剛好「夠」，不判斷夠不夠（spec 3.1）
+    nobody_filled = all(m.get("weekly_hours") is None for m in members if m.get("active", True))
     short = task_hours - total_capacity
-    text += f"還差 {short:.1f} 小時" if short > 0 else "時間足夠"
+    if not nobody_filled:
+        text += f"；整個專題期間大家可用 {total_capacity:.1f} 小時，" + (f"還差 {short:.1f} 小時" if short > 0 else "時間足夠")
     if people > 0:
         weekly_need = task_hours / people / days * 7
         text += f"；平均每人每週約需 {weekly_need:.1f} 小時"
+    if nobody_filled:
+        st.info(text + "。大家還沒填可用時間，填完才能判斷時間夠不夠。")
+        return
     if estimated:
-        text += "（時數是估計值）"
+        text += f"（{'、'.join(estimated)}的時數是估計值）"
     if short > 0:
         st.warning(text)
     else:
         st.info(text)
 
 
-def _render_member_card(member, effective, nobody_filled):
+def _render_member_card(member, effective, source):
     """（內部用）一位組員的卡片：每週小時、擅長項目、可用工時，進階區有請假、AI 解析與不參與。
-    輸入：member 組員 dict；effective 有效每週時數 float；nobody_filled 是否全組都沒填 bool
+    輸入：member 組員 dict；effective 有效每週時數 float；source 留空時的估算來源 str
     輸出：無
     """
     member_id = member["id"]
@@ -116,14 +124,13 @@ def _render_member_card(member, effective, nobody_filled):
 
     capacity = st.session_state["capacities"].get(member_id, 0)
     if hours is None:
-        source = "預設值" if nobody_filled else "其他人的平均"
         st.caption(f"以 {round(effective, 1):g} 小時估算（{source}）・期間可用約 {capacity:.1f} 小時")
     else:
         st.caption(f"專題期間可用約 {capacity:.1f} 小時")
     if hours is not None and hours > HOURS_WARNING:
-        st.warning(f"每週超過 {HOURS_WARNING} 小時，確定嗎？")
+        st.warning(f"每週超過 {HOURS_WARNING} 小時，請確認有沒有填錯")
 
-    with st.expander("進階：請假、一句話描述、不參與"):
+    with st.expander("進階：請假、一句話描述、不參與", key="availability_advanced_" + member["id"]):
         _render_leave(member)
         st.divider()
         _render_ai_parse(member)
@@ -353,17 +360,13 @@ def _render_inactive(member):
 
 
 def _set_active(member_id, active):
-    """（內部用，按鈕回呼）設定是否參與；改成不參與時，他的未完成任務改為未指派並取消固定。"""
+    """（內部用，按鈕回呼）設定是否參與；改成不參與時，未完成任務的處理與 remove_member 相同；恢復參與時補上全員任務。"""
     st.session_state["availability_confirm_inactive_" + member_id] = False
     _update_member(member_id, {"active": active})
+    # 恢復參與時補上全員任務；不參與時他那份全員任務刪除、其他未完成任務改為未指派（spec 4.6）
     if active:
-        return
-    new_tasks = []
-    changed = False
-    for task in st.session_state["tasks"]:
-        if task.get("assignee") == member_id and task.get("status") != "done":
-            task = {**task, "assignee": None, "locked": False}
-            changed = True
-        new_tasks.append(task)
-    if changed:
+        new_tasks = add_all_member_copies(st.session_state["tasks"], member_id)
+    else:
+        new_tasks = remove_member(st.session_state["members"], st.session_state["tasks"], member_id)[1]
+    if new_tasks != st.session_state["tasks"]:
         update_tasks(new_tasks)
